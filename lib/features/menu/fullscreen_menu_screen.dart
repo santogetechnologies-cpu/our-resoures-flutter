@@ -530,7 +530,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                       'assets/books/general_books/hazards_strategy.pdf',
                                                 ),
                                                 leftTitle:
-                                                    'الموسوعات والكتب',
+                                                    'الموسوعات والكتب والمجلة',
                                                 leftOnTap: () => _navigate(
                                                   context,
                                                   const BooksScreen(),

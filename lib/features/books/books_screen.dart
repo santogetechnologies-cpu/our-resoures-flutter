@@ -245,7 +245,7 @@ class _BooksScreenState extends State<BooksScreen> {
   @override
   Widget build(BuildContext context) {
     return MapShell(
-      title: 'الموسوعات والكتب',
+      title: 'الموسوعات والكتب والمجلة',
       initialStyleAsset: 'assets/maps/saudi_geo/sahel.json',
       sidebarContent: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
