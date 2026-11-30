@@ -401,6 +401,8 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
       canShowScrollHead: true,
       canShowScrollStatus: true,
       enableDoubleTapZooming: true,
+      enableTextSelection: false,
+      interactionMode: PdfInteractionMode.pan,
       pageSpacing: 8.0,
       onDocumentLoaded: (PdfDocumentLoadedDetails details) {
         if (mounted) {
