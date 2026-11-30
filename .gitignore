@@ -57,6 +57,7 @@ build/
 **/ios/Flutter/app.zip
 **/ios/Flutter/flutter_assets/
 **/ios/Flutter/flutter_export_environment.sh
+**/ios/Flutter/ephemeral/
 **/ios/ServiceDefinitions.json
 **/ios/Runner/GeneratedPluginRegistrant.*
 **/macos/Flutter/ephemeral/
@@ -164,3 +165,4 @@ Revised Villages/
 kotlin_android_legacy2/
 legacy/
 *.zip
+
