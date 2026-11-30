@@ -19,6 +19,7 @@ dependencies:
   excel: ^4.0.0
   syncfusion_flutter_pdfviewer: any
   js: ^0.7.2
+  url_launcher: ^6.3.3
 
 dependency_overrides:
   intl: any

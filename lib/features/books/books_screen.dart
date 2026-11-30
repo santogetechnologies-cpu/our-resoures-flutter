@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/map_shell.dart';
 import '../../core/widgets/custom_button.dart';
@@ -197,6 +198,19 @@ class _BooksScreenState extends State<BooksScreen> {
     }
   }
 
+  Future<void> _launchExternalUrl(String url) async {
+    final uri = Uri.parse(url);
+    try {
+      await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
+    } catch (e) {
+      debugPrint('Error launching url $url: $e');
+    }
+  }
+
   Widget _buildSubItem(String text, VoidCallback onTap) {
     return Container(
       width: double.infinity,
@@ -320,6 +334,61 @@ class _BooksScreenState extends State<BooksScreen> {
                 () => _openPdfBook(text, _generalBooksAssets[text]),
               ),
             ),
+
+          const SizedBox(height: 6),
+
+          // =================================================================
+          // 5. المجلة العربية للعلوم الجيولوجية AJGS
+          // =================================================================
+          CustomButton(
+            text: 'المجلة العربية للعلوم الجيولوجية AJGS',
+            fontSize: 21,
+            styleType: ButtonStyleType.mainMenu,
+            onPressed: () => _launchExternalUrl(
+              'https://link.springer.com/journal/12517',
+            ),
+          ),
+
+          const SizedBox(height: 6),
+
+          // =================================================================
+          // 6. النشر العلمي
+          // =================================================================
+          CustomButton(
+            text: 'النشر العلمي',
+            styleType: ButtonStyleType.mainMenu,
+            onPressed: () => _launchExternalUrl(
+              'https://alamrigeo.com/scientific-papers-2/',
+            ),
+          ),
+
+          const SizedBox(height: 6),
+
+          // =================================================================
+          // 7. المشاريع الممولة
+          // =================================================================
+          CustomButton(
+            text: 'المشاريع الممولة',
+            styleType: ButtonStyleType.mainMenu,
+            onPressed: () => _launchExternalUrl(
+              'https://alamrigeo.com/wp-content/uploads/2020/11/Funded-Projects.pdf',
+            ),
+          ),
+
+          const SizedBox(height: 6),
+
+          // =================================================================
+          // 8. التقارير الفنية
+          // =================================================================
+          CustomButton(
+            text: 'التقارير الفنية',
+            styleType: ButtonStyleType.mainMenu,
+            onPressed: () => _launchExternalUrl(
+              'https://alamrigeo.com/technical-reports-2/',
+            ),
+          ),
+
+          const SizedBox(height: 16),
         ],
       ),
     );
