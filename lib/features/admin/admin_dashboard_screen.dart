@@ -212,7 +212,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Reject request from ${req.customerEmail} for ${_mineralDisplay(req.mineralKey)}? Any active passkeys for this request will also be revoked.',
+                'Reject request from ${req.customerEmail} for ${_mineralsSummary(req.mineralKeys)}? Any active passkeys for this request will also be revoked.',
                 style: const TextStyle(fontSize: 13.5, height: 1.45),
               ),
               const SizedBox(height: 14),
@@ -283,8 +283,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _kvLine('Customer', req.customerEmail),
-                      const SizedBox(height: 4),
-                      _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
+                      const SizedBox(height: 6),
+                      _kvLine(
+                        'Minerals (${req.mineralKeys.length})',
+                        _mineralsSummary(req.mineralKeys),
+                      ),
                       const Divider(height: 22),
                       const Text(
                         'Passkey Validity Period',
@@ -552,7 +555,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'Share this passkey with ${issued.customerEmail} for ${_mineralDisplay(issued.mineralKey)}:',
+                'Share this passkey with ${issued.customerEmail} for ${_mineralsSummary(issued.mineralKeys)}:',
                 style: const TextStyle(fontSize: 13.5),
               ),
               const SizedBox(height: 14),
@@ -630,7 +633,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Revoke all active passkeys and mark request as Rejected for ${req.customerEmail} (${_mineralDisplay(req.mineralKey)})?',
+                'Revoke all active passkeys and mark request as Rejected for ${req.customerEmail} (${_mineralsSummary(req.mineralKeys)})?',
                 style: const TextStyle(fontSize: 13.5, height: 1.45),
               ),
               const SizedBox(height: 12),
@@ -679,7 +682,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Revoke Passkey'),
         content: Text(
-          'Revoke passkey ${pk.passkeyHint} for ${pk.customerEmail} (${_mineralDisplay(pk.mineralKey)}) immediately?',
+          'Revoke passkey ${pk.passkeyHint} for ${pk.customerEmail} (${_mineralsSummary(pk.mineralKeys)}) immediately?',
         ),
         actions: [
           TextButton(
@@ -724,13 +727,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               children: [
                 _kvLine('Request ID', req.id),
                 _kvLine('Customer Email', req.customerEmail),
-                _kvLine('Requested Mineral', _mineralDisplay(req.mineralKey)),
                 _kvLine('Status', req.status),
                 _kvLine('Requested At', _formatDateTime(req.requestedAt)),
                 if (req.reviewedAt != null)
                   _kvLine('Reviewed At', _formatDateTime(req.reviewedAt!)),
                 if ((req.rejectionReason ?? '').isNotEmpty)
                   _kvLine('Rejection Reason', req.rejectionReason!),
+                const SizedBox(height: 10),
+                Text(
+                  'Selected Minerals (${req.mineralKeys.length})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: Color(0xFF475569),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _buildMineralChips(req.mineralKeys, maxCompact: 20),
                 const Divider(height: 24),
                 const Text(
                   'Issued Passkeys for This Request',
@@ -1532,16 +1545,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = snapshot.requests.where((r) {
       if (_statusFilter != 'All' && r.status != _statusFilter) return false;
-      if (_mineralFilter != 'All' && r.mineralKey != _mineralFilter) {
+      if (_mineralFilter != 'All' && !r.mineralKeys.contains(_mineralFilter)) {
         return false;
       }
       if (q.isNotEmpty) {
         final emailMatch = r.customerEmail.toLowerCase().contains(q);
-        final keyMatch = r.mineralKey.toLowerCase().contains(q);
-        final arMatch = (r.mineral?.nameAr ?? '').toLowerCase().contains(q);
+        final keyMatch = r.mineralKeys.any(
+          (k) =>
+              k.toLowerCase().contains(q) ||
+              _mineralDisplay(k).toLowerCase().contains(q),
+        );
         final hintMatch = r.passkeys
             .any((p) => p.passkeyHint.toLowerCase().contains(q));
-        if (!emailMatch && !keyMatch && !arMatch && !hintMatch) return false;
+        if (!emailMatch && !keyMatch && !hintMatch) return false;
       }
       return true;
     }).toList();
@@ -1672,10 +1688,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         child: DataTable(
           headingRowColor: WidgetStateProperty.all(const Color(0xFFF8FAFC)),
           dataRowMinHeight: 62,
-          dataRowMaxHeight: 74,
+          dataRowMaxHeight: 112,
           columns: const [
             DataColumn(label: Text('Customer Email', style: _thStyle)),
-            DataColumn(label: Text('Requested Mineral', style: _thStyle)),
+            DataColumn(label: Text('Selected Minerals', style: _thStyle)),
             DataColumn(label: Text('Request Date & Time', style: _thStyle)),
             DataColumn(label: Text('Request Status', style: _thStyle)),
             DataColumn(label: Text('Passkey', style: _thStyle)),
@@ -1711,7 +1727,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ],
                   ),
                 ),
-                DataCell(Text(_mineralDisplay(req.mineralKey))),
+                DataCell(
+                  SizedBox(
+                    width: 240,
+                    child: _buildMineralChips(req.mineralKeys, maxCompact: 3),
+                  ),
+                ),
                 DataCell(Text(_formatDateTime(req.requestedAt))),
                 DataCell(_buildStatusPill(req.status)),
                 DataCell(
@@ -1837,9 +1858,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Mineral: ${_mineralDisplay(req.mineralKey)}',
-                style: const TextStyle(fontSize: 13, color: Color(0xFF334155)),
+                'Selected Minerals (${req.mineralKeys.length}):',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF475569),
+                ),
               ),
+              const SizedBox(height: 6),
+              _buildMineralChips(req.mineralKeys, maxCompact: 11),
               const SizedBox(height: 3),
               Text(
                 'Requested: ${_formatDateTime(req.requestedAt)}',
@@ -1981,10 +2008,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 child: DataTable(
                   headingRowColor:
                       WidgetStateProperty.all(const Color(0xFFF8FAFC)),
+                  dataRowMinHeight: 56,
+                  dataRowMaxHeight: 110,
                   columns: const [
                     DataColumn(label: Text('Passkey Hint', style: _thStyle)),
                     DataColumn(label: Text('Customer Email', style: _thStyle)),
-                    DataColumn(label: Text('Mineral', style: _thStyle)),
+                    DataColumn(label: Text('Authorized Minerals', style: _thStyle)),
                     DataColumn(label: Text('Status', style: _thStyle)),
                     DataColumn(label: Text('Issued At', style: _thStyle)),
                     DataColumn(label: Text('Expires At', style: _thStyle)),
@@ -2001,7 +2030,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ),
                         ),
                         DataCell(Text(pk.customerEmail)),
-                        DataCell(Text(_mineralDisplay(pk.mineralKey))),
+                        DataCell(
+                          SizedBox(
+                            width: 220,
+                            child: _buildMineralChips(pk.mineralKeys,
+                                maxCompact: 3),
+                          ),
+                        ),
                         DataCell(_buildStatusPill(pk.effectiveStatus)),
                         DataCell(Text(_formatDateTime(pk.issuedAt))),
                         DataCell(Text(_formatDateTime(pk.expiresAt))),
@@ -2066,11 +2101,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             runSpacing: 14,
             children: restricted.map((m) {
               final reqCount = snapshot.requests
-                  .where((r) => r.mineralKey == m.mineralKey)
+                  .where((r) => r.mineralKeys.contains(m.mineralKey))
                   .length;
               final pendingCount = snapshot.requests
-                  .where(
-                      (r) => r.mineralKey == m.mineralKey && r.status == 'Pending')
+                  .where((r) =>
+                      r.mineralKeys.contains(m.mineralKey) &&
+                      r.status == 'Pending')
                   .length;
               return Container(
                 width: 260,
@@ -2143,6 +2179,69 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
     }
     return mineralKey;
+  }
+
+  String _mineralsSummary(List<String> keys) {
+    if (keys.isEmpty) return 'None';
+    return keys.map(_mineralDisplay).join(', ');
+  }
+
+  Widget _buildMineralChips(List<String> keys, {int maxCompact = 3}) {
+    if (keys.isEmpty) {
+      return const Text(
+        'None',
+        style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+      );
+    }
+
+    final visibleKeys = keys.take(maxCompact).toList();
+    final extraCount = keys.length - visibleKeys.length;
+
+    return Wrap(
+      spacing: 5,
+      runSpacing: 5,
+      children: [
+        ...visibleKeys.map(
+          (k) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3ECE0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: const Color(0xFFC59965).withValues(alpha: 0.6),
+              ),
+            ),
+            child: Text(
+              _mineralDisplay(k),
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF4A2E1B),
+              ),
+            ),
+          ),
+        ),
+        if (extraCount > 0)
+          Tooltip(
+            message: keys.skip(maxCompact).map(_mineralDisplay).join(', '),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: AppColors.solidBrown.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '+$extraCount more',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.solidBrown,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   String _formatDateTime(DateTime dt) {

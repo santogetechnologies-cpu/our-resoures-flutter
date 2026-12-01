@@ -5,8 +5,8 @@ import '../../core/widgets/map_view_platform.dart';
 
 /// Modal displayed whenever an unauthorized customer clicks one of the 11
 /// restricted minerals. Supports:
-/// 1) Requesting a passkey by submitting a validated email address (Pending in Supabase)
-/// 2) Unlocking the mineral by entering a server-issued passkey
+/// 1) Multi-select checkbox list of all 11 restricted minerals + email submission
+/// 2) Unlocking all approved minerals in a request using Email + Passkey
 class RestrictedMineralDialog extends StatefulWidget {
   final String mineralKey;
   final String mineralTitleAr;
@@ -52,11 +52,15 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
   final _unlockFormKey = GlobalKey<FormState>();
 
   final _requestEmailController = TextEditingController();
-  final _passkeyController = TextEditingController();
   final _unlockEmailController = TextEditingController();
+  final _passkeyController = TextEditingController();
+  final _mineralsScrollController = ScrollController();
 
-  // 0 = Request Passkey, 1 = Enter Passkey
+  // 0 = Request Passkey, 1 = Unlock with Passkey
   int _activeTab = 0;
+
+  late final Set<String> _selectedMineralKeys;
+  String? _mineralSelectionError;
 
   bool _isSubmittingRequest = false;
   bool _isCheckingStatus = false;
@@ -67,10 +71,21 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
   CustomerRequestStatus? _latestStatus;
 
   @override
+  void initState() {
+    super.initState();
+    _selectedMineralKeys = {
+      if (MineralAccessService.defaultRestrictedMinerals
+          .contains(widget.mineralKey))
+        widget.mineralKey,
+    };
+  }
+
+  @override
   void dispose() {
     _requestEmailController.dispose();
-    _passkeyController.dispose();
     _unlockEmailController.dispose();
+    _passkeyController.dispose();
+    _mineralsScrollController.dispose();
     super.dispose();
   }
 
@@ -85,19 +100,54 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
     return null;
   }
 
+  void _toggleMineral(String key, bool? checked) {
+    setState(() {
+      if (checked == true) {
+        _selectedMineralKeys.add(key);
+      } else {
+        _selectedMineralKeys.remove(key);
+      }
+      _mineralSelectionError = null;
+    });
+  }
+
+  void _toggleSelectAll() {
+    setState(() {
+      final allKeys = MineralAccessService.restrictedMineralOptions
+          .map((m) => m.mineralKey)
+          .toSet();
+      if (_selectedMineralKeys.length == allKeys.length) {
+        _selectedMineralKeys.clear();
+      } else {
+        _selectedMineralKeys
+          ..clear()
+          ..addAll(allKeys);
+      }
+      _mineralSelectionError = null;
+    });
+  }
+
   Future<void> _handleRequestPasskey() async {
-    if (!(_requestFormKey.currentState?.validate() ?? false)) return;
+    final emailValid = _requestFormKey.currentState?.validate() ?? false;
+    if (_selectedMineralKeys.isEmpty) {
+      setState(() {
+        _mineralSelectionError =
+            'Please select at least one mineral from the list above.';
+      });
+    }
+    if (!emailValid || _selectedMineralKeys.isEmpty) return;
 
     setState(() {
       _isSubmittingRequest = true;
       _feedbackMessage = null;
       _feedbackIsError = false;
       _latestStatus = null;
+      _mineralSelectionError = null;
     });
 
     final result = await MineralAccessService.instance.submitAccessRequest(
       email: _requestEmailController.text,
-      mineralKey: widget.mineralKey,
+      mineralKeys: _selectedMineralKeys.toList(),
     );
 
     if (!mounted) return;
@@ -106,7 +156,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
       _feedbackIsError = !result.success;
       if (result.success) {
         _feedbackMessage =
-            'Access request submitted successfully (Status: Pending). Once approved by the administrator and a passkey is issued, enter your passkey in the "Unlock with Passkey" tab.';
+            'Access request submitted for ${result.mineralKeys.length} mineral(s) (Status: Pending). Once approved by the administrator and a passkey is issued, enter your email and passkey in "Unlock with Passkey".';
         _unlockEmailController.text = _requestEmailController.text.trim();
       } else {
         _feedbackMessage = result.message;
@@ -126,7 +176,6 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
     final status =
         await MineralAccessService.instance.checkCustomerRequestStatus(
       email: _requestEmailController.text,
-      mineralKey: widget.mineralKey,
     );
 
     if (!mounted) return;
@@ -135,8 +184,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
       _latestStatus = status;
       if (status == null) {
         _feedbackIsError = true;
-        _feedbackMessage =
-            'No previous request found for this email and mineral.';
+        _feedbackMessage = 'No previous request found for this email.';
       }
     });
   }
@@ -150,21 +198,40 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
       _feedbackIsError = false;
     });
 
-    final result = await MineralAccessService.instance.verifyPasskeyAndUnlock(
-      mineralKey: widget.mineralKey,
-      passkey: _passkeyController.text,
+    final result =
+        await MineralAccessService.instance.verifyAndUnlockMinerals(
       email: _unlockEmailController.text,
+      passkey: _passkeyController.text,
     );
 
     if (!mounted) return;
     setState(() => _isVerifyingPasskey = false);
 
-    if (result.valid && result.session != null) {
-      Navigator.of(context).pop(result.session);
-    } else {
+    if (!result.valid) {
       setState(() {
         _feedbackIsError = true;
         _feedbackMessage = result.message;
+      });
+      return;
+    }
+
+    UnlockedMineralSession? matchingSession;
+    for (final s in result.unlockedMinerals) {
+      if (s.mineralKey == widget.mineralKey) {
+        matchingSession = s;
+        break;
+      }
+    }
+
+    if (matchingSession != null) {
+      Navigator.of(context).pop(matchingSession);
+    } else {
+      final unlockedNames =
+          result.unlockedMinerals.map((m) => m.nameEn).join(', ');
+      setState(() {
+        _feedbackIsError = false;
+        _feedbackMessage =
+            'Passkey verified! Unlocked mineral(s): $unlockedNames. Note: ${widget.mineralKey} was not included in this passkey and remains locked.';
       });
     }
   }
@@ -172,19 +239,19 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    final dialogWidth = size.width < 580 ? size.width - 32 : 540.0;
+    final dialogWidth = size.width < 640 ? size.width - 28 : 590.0;
 
     return Directionality(
       textDirection: TextDirection.ltr,
       child: Dialog(
         backgroundColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
         child: Container(
           width: dialogWidth,
-          constraints: BoxConstraints(maxHeight: size.height * 0.90),
+          constraints: BoxConstraints(maxHeight: size.height * 0.92),
           decoration: BoxDecoration(
             color: const Color(0xFFFAF6EE),
             borderRadius: BorderRadius.circular(20),
@@ -202,92 +269,85 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Header Banner
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(22, 18, 16, 18),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF6B3B28), Color(0xFF8B5638)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 44,
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color(0xFFC59965),
-                            ),
-                          ),
-                          child: const Icon(
-                            Icons.lock_outline_rounded,
-                            color: Color(0xFFFFE0A3),
-                            size: 24,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Restricted Mineral Information',
-                                style: TextStyle(
-                                  fontFamily: 'NotoKufi',
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '${widget.mineralTitleAr}  •  معلومات مقيدة',
-                                style: TextStyle(
-                                  fontFamily: 'NotoKufi',
-                                  fontSize: 13,
-                                  color: Colors.white.withValues(alpha: 0.90),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Close',
-                          onPressed: () => Navigator.of(context).pop(),
-                          icon: const Icon(
-                            Icons.close,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header Banner
+                Container(
+                  padding: const EdgeInsets.fromLTRB(22, 16, 16, 16),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6B3B28), Color(0xFF8B5638)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
                   ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFC59965)),
+                        ),
+                        child: const Icon(
+                          Icons.lock_outline_rounded,
+                          color: Color(0xFFFFE0A3),
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Restricted Mineral Information',
+                              style: TextStyle(
+                                fontFamily: 'NotoKufi',
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${widget.mineralTitleAr}  •  معلومات مقيدة',
+                              style: TextStyle(
+                                fontFamily: 'NotoKufi',
+                                fontSize: 13,
+                                color: Colors.white.withValues(alpha: 0.90),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
 
-                  Padding(
-                    padding: const EdgeInsets.all(22),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(20),
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Authorization notice
                         Container(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: const Color(0xFFF3ECE0),
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color(0xFFD7C2A3),
-                            ),
+                            border: Border.all(color: const Color(0xFFD7C2A3)),
                           ),
                           child: const Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -300,11 +360,11 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                               SizedBox(width: 10),
                               Expanded(
                                 child: Text(
-                                  'Detailed geological data, descriptions, and site coordinates for this strategic mineral require administrator authorization. Submit your email to request a passkey, or enter an issued passkey below.',
+                                  'Access to these 11 restricted minerals requires authorization. Select one or more minerals below and enter your email to request a passkey, or unlock already-approved minerals with your email and passkey.',
                                   style: TextStyle(
                                     fontFamily: 'NotoKufi',
-                                    fontSize: 12.5,
-                                    height: 1.5,
+                                    fontSize: 12,
+                                    height: 1.45,
                                     color: Color(0xFF3E2D20),
                                   ),
                                 ),
@@ -312,7 +372,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 14),
 
                         // Tab Switcher
                         Container(
@@ -340,7 +400,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                             ],
                           ),
                         ),
-                        const SizedBox(height: 18),
+                        const SizedBox(height: 16),
 
                         if (_activeTab == 0)
                           _buildRequestForm()
@@ -362,8 +422,8 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -429,6 +489,9 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
   }
 
   Widget _buildRequestForm() {
+    final options = MineralAccessService.restrictedMineralOptions;
+    final allSelected = _selectedMineralKeys.length == options.length;
+
     return Form(
       key: _requestFormKey,
       child: Column(
@@ -454,6 +517,157 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
               prefixIcon: Icons.alternate_email_rounded,
             ),
           ),
+          const SizedBox(height: 14),
+
+          // Multi-Mineral Selection Header + Count + Select All
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Select Restricted Minerals',
+                  style: TextStyle(
+                    fontFamily: 'NotoKufi',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2D241C),
+                  ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.solidBrown.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Text(
+                  '${_selectedMineralKeys.length} / ${options.length} selected',
+                  style: const TextStyle(
+                    fontFamily: 'NotoKufi',
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.solidBrown,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                onPressed: _toggleSelectAll,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.solidBrown,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 30),
+                ),
+                child: Text(
+                  allSelected ? 'Clear All' : 'Select All',
+                  style: const TextStyle(
+                    fontFamily: 'NotoKufi',
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+
+          // Scrollable 11-mineral checkbox container
+          Container(
+            height: 220,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: _mineralSelectionError != null
+                    ? const Color(0xFFC62828)
+                    : const Color(0xFFD6C7B2),
+              ),
+            ),
+            child: Scrollbar(
+              controller: _mineralsScrollController,
+              thumbVisibility: true,
+              child: ListView.separated(
+                controller: _mineralsScrollController,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                itemCount: options.length,
+                separatorBuilder: (_, __) => const Divider(
+                  height: 1,
+                  color: Color(0xFFF1E9DA),
+                ),
+                itemBuilder: (ctx, index) {
+                  final item = options[index];
+                  final checked =
+                      _selectedMineralKeys.contains(item.mineralKey);
+                  final alreadyUnlocked = MineralAccessService.instance
+                      .isSessionUnlockedLocally(item.mineralKey);
+
+                  return CheckboxListTile(
+                    dense: true,
+                    visualDensity: const VisualDensity(vertical: -2),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: AppColors.solidBrown,
+                    value: checked,
+                    onChanged: (v) => _toggleMineral(item.mineralKey, v),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${index + 1}. ${item.nameEn}',
+                            style: TextStyle(
+                              fontFamily: 'NotoKufi',
+                              fontSize: 13,
+                              fontWeight:
+                                  checked ? FontWeight.bold : FontWeight.w500,
+                              color: const Color(0xFF2D241C),
+                            ),
+                          ),
+                        ),
+                        if (alreadyUnlocked)
+                          Container(
+                            margin: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEAF7EE),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Text(
+                              'Unlocked',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1F6E43),
+                              ),
+                            ),
+                          ),
+                        Text(
+                          item.nameAr,
+                          style: const TextStyle(
+                            fontFamily: 'NotoKufi',
+                            fontSize: 13,
+                            color: Color(0xFF5A4A3A),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+
+          if (_mineralSelectionError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _mineralSelectionError!,
+              style: const TextStyle(
+                fontFamily: 'NotoKufi',
+                fontSize: 12,
+                color: Color(0xFFC62828),
+              ),
+            ),
+          ],
+
           const SizedBox(height: 16),
           Row(
             children: [
@@ -537,6 +751,27 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Text(
+            'Email Address',
+            style: TextStyle(
+              fontFamily: 'NotoKufi',
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF2D241C),
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            controller: _unlockEmailController,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            validator: _validateEmail,
+            decoration: _inputDecoration(
+              hint: 'Enter email used in your request',
+              prefixIcon: Icons.alternate_email_rounded,
+            ),
+          ),
+          const SizedBox(height: 12),
+          const Text(
             'Passkey Code',
             style: TextStyle(
               fontFamily: 'NotoKufi',
@@ -560,32 +795,6 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
               prefixIcon: Icons.key_rounded,
             ),
           ),
-          const SizedBox(height: 12),
-          const Text(
-            'Email Address (Optional verification)',
-            style: TextStyle(
-              fontFamily: 'NotoKufi',
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: Color(0xFF5A4A3A),
-            ),
-          ),
-          const SizedBox(height: 6),
-          TextFormField(
-            controller: _unlockEmailController,
-            keyboardType: TextInputType.emailAddress,
-            validator: (value) {
-              final v = (value ?? '').trim();
-              if (v.isNotEmpty && !MineralAccessService.emailRegex.hasMatch(v)) {
-                return 'Please enter a valid email address.';
-              }
-              return null;
-            },
-            decoration: _inputDecoration(
-              hint: 'Email used in your request (optional)',
-              prefixIcon: Icons.alternate_email_rounded,
-            ),
-          ),
           const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: _isVerifyingPasskey ? null : _handleUnlockPasskey,
@@ -600,7 +809,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                   )
                 : const Icon(Icons.lock_open_rounded, size: 18),
             label: Text(
-              _isVerifyingPasskey ? 'Verifying Passkey...' : 'Unlock Mineral',
+              _isVerifyingPasskey ? 'Verifying Passkey...' : 'Unlock',
               style: const TextStyle(
                 fontFamily: 'NotoKufi',
                 fontSize: 14,
@@ -746,10 +955,21 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
               ),
             ],
           ),
+          if (status.mineralKeys.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Minerals (${status.mineralKeys.length}): ${status.mineralKeys.join(', ')}',
+              style: const TextStyle(
+                fontFamily: 'NotoKufi',
+                fontSize: 12,
+                color: Color(0xFF475569),
+              ),
+            ),
+          ],
           if (status.hasActivePasskey) ...[
             const SizedBox(height: 6),
             const Text(
-              'An active passkey has been issued for this request. Switch to "Unlock with Passkey" to access the mineral.',
+              'An active passkey has been issued for this request. Switch to "Unlock with Passkey" to unlock these minerals.',
               style: TextStyle(
                 fontFamily: 'NotoKufi',
                 fontSize: 12,

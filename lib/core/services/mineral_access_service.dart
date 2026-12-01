@@ -1,13 +1,58 @@
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../utils/supabase_auth_storage.dart';
 
-/// Tracks all mineral authorization, request submission, passkey verification,
+/// Descriptor for each of the 11 restricted strategic minerals.
+class RestrictedMineralOption {
+  final String mineralKey;
+  final String nameEn;
+  final String nameAr;
+
+  const RestrictedMineralOption({
+    required this.mineralKey,
+    required this.nameEn,
+    required this.nameAr,
+  });
+}
+
+/// Tracks all mineral authorization, multi-mineral request submission,
+/// server-side passkey verification, persistent session revalidation,
 /// and admin management operations against Supabase.
 class MineralAccessService {
   MineralAccessService._();
   static final MineralAccessService instance = MineralAccessService._();
 
   SupabaseClient get _client => Supabase.instance.client;
+  final SafeGotrueAsyncStorage _kvStorage = SafeGotrueAsyncStorage();
+  static const String _persistedCredentialsKey =
+      'alamri_mineral_customer_passkeys_v1';
+
+  /// Ordered list of the 11 restricted minerals for UI checkbox rendering.
+  static const List<RestrictedMineralOption> restrictedMineralOptions = [
+    RestrictedMineralOption(
+        mineralKey: 'Gold', nameEn: 'Gold', nameAr: 'الذهب'),
+    RestrictedMineralOption(
+        mineralKey: 'Limestone', nameEn: 'Limestone', nameAr: 'الحجر الجيري'),
+    RestrictedMineralOption(
+        mineralKey: 'Zinc', nameEn: 'Zinc', nameAr: 'الزنك'),
+    RestrictedMineralOption(
+        mineralKey: 'Copper', nameEn: 'Copper', nameAr: 'النحاس'),
+    RestrictedMineralOption(
+        mineralKey: 'Marble', nameEn: 'Marble', nameAr: 'الرخام'),
+    RestrictedMineralOption(
+        mineralKey: 'Bauxite', nameEn: 'Bauxite', nameAr: 'البوكسيت'),
+    RestrictedMineralOption(
+        mineralKey: 'Phosphate', nameEn: 'Phosphate', nameAr: 'الفوسفات'),
+    RestrictedMineralOption(
+        mineralKey: 'Sandstone', nameEn: 'Sandstone', nameAr: 'الحجر الرملي'),
+    RestrictedMineralOption(
+        mineralKey: 'SilicaSand', nameEn: 'Silica Sand', nameAr: 'رمل السيليكا'),
+    RestrictedMineralOption(
+        mineralKey: 'Aluminium', nameEn: 'Aluminum', nameAr: 'الألومنيوم'),
+    RestrictedMineralOption(
+        mineralKey: 'Uranium', nameEn: 'Uranium', nameAr: 'اليورانيوم'),
+  ];
 
   /// The 11 restricted mineral keys matching [MaterialsScreen] and Supabase seed.
   static const Set<String> defaultRestrictedMinerals = {
@@ -30,6 +75,7 @@ class MineralAccessService {
 
   Set<String> _restrictedKeys = Set<String>.from(defaultRestrictedMinerals);
   final Map<String, UnlockedMineralSession> _unlockedSessions = {};
+  bool _hasRestoredPersisted = false;
 
   bool isRestricted(String mineralKey) {
     return _restrictedKeys.contains(mineralKey);
@@ -43,6 +89,12 @@ class MineralAccessService {
       return false;
     }
     return true;
+  }
+
+  Set<String> get unlockedMineralKeys {
+    final now = DateTime.now().toUtc();
+    _unlockedSessions.removeWhere((_, s) => s.expiresAt.isBefore(now));
+    return Set<String>.from(_unlockedSessions.keys);
   }
 
   UnlockedMineralSession? getUnlockedSession(String mineralKey) =>
@@ -73,30 +125,141 @@ class MineralAccessService {
     return _restrictedKeys;
   }
 
-  /// Validates whether a previously unlocked mineral in this session still has
-  /// an active, non-revoked, non-expired passkey on the server.
+  // ---------------------------------------------------------------------------
+  // Persistent Passkey Storage & Server Re-Validation
+  // ---------------------------------------------------------------------------
+
+  Future<List<Map<String, String>>> _readPersistedCredentials() async {
+    try {
+      final raw = await _kvStorage.getItem(key: _persistedCredentialsKey);
+      if (raw == null || raw.trim().isEmpty) return [];
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .whereType<Map>()
+          .map((e) => {
+                'email': e['email']?.toString() ?? '',
+                'passkey': e['passkey']?.toString() ?? '',
+              })
+          .where((e) => e['email']!.isNotEmpty && e['passkey']!.isNotEmpty)
+          .toList();
+    } catch (e) {
+      debugPrint('_readPersistedCredentials error: $e');
+      return [];
+    }
+  }
+
+  Future<void> _savePersistedCredential(String email, String passkey) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanKey = passkey.trim().toUpperCase();
+    final current = await _readPersistedCredentials();
+    current.removeWhere(
+      (c) =>
+          c['email']?.toLowerCase() == cleanEmail &&
+          c['passkey']?.toUpperCase() == cleanKey,
+    );
+    current.add({'email': cleanEmail, 'passkey': cleanKey});
+    try {
+      await _kvStorage.setItem(
+        key: _persistedCredentialsKey,
+        value: jsonEncode(current),
+      );
+    } catch (e) {
+      debugPrint('_savePersistedCredential error: $e');
+    }
+  }
+
+  Future<void> _removePersistedCredential(String email, String passkey) async {
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanKey = passkey.trim().toUpperCase();
+    final current = await _readPersistedCredentials();
+    current.removeWhere(
+      (c) =>
+          c['email']?.toLowerCase() == cleanEmail &&
+          c['passkey']?.toUpperCase() == cleanKey,
+    );
+    try {
+      if (current.isEmpty) {
+        await _kvStorage.removeItem(key: _persistedCredentialsKey);
+      } else {
+        await _kvStorage.setItem(
+          key: _persistedCredentialsKey,
+          value: jsonEncode(current),
+        );
+      }
+    } catch (e) {
+      debugPrint('_removePersistedCredential error: $e');
+    }
+  }
+
+  /// Restores persisted passkeys across browser reloads/sessions and validates
+  /// each one against Supabase so revoked or expired passkeys are removed
+  /// immediately and only currently authorized minerals stay unlocked.
+  Future<void> restoreAndValidatePersistedAccess({bool force = false}) async {
+    if (_hasRestoredPersisted && !force) return;
+    _hasRestoredPersisted = true;
+
+    final creds = await _readPersistedCredentials();
+    if (creds.isEmpty) return;
+
+    for (final cred in creds) {
+      final res = await verifyAndUnlockMinerals(
+        email: cred['email']!,
+        passkey: cred['passkey']!,
+        persistCredential: false,
+      );
+      if (!res.valid &&
+          (res.code == 'INVALID_PASSKEY' ||
+              res.code == 'EMAIL_MISMATCH' ||
+              res.code == 'REVOKED' ||
+              res.code == 'EXPIRED' ||
+              res.code == 'NOT_APPROVED')) {
+        await _removePersistedCredential(cred['email']!, cred['passkey']!);
+      }
+    }
+  }
+
+  /// Re-validates authorization with Supabase whenever a user taps a restricted
+  /// mineral, ensuring revoked or expired passkeys take effect immediately.
   Future<UnlockedMineralSession?> revalidateSessionAccess(
     String mineralKey,
   ) async {
+    await restoreAndValidatePersistedAccess();
+
     final existing = _unlockedSessions[mineralKey];
     if (existing == null) return null;
 
-    final result = await verifyPasskeyAndUnlock(
-      mineralKey: mineralKey,
-      passkey: existing.passkey,
+    final result = await verifyAndUnlockMinerals(
       email: existing.customerEmail,
+      passkey: existing.passkey,
+      persistCredential: false,
     );
-    if (result.valid && result.session != null) {
-      return result.session;
+
+    if (!result.valid) {
+      _unlockedSessions.removeWhere(
+        (_, s) => s.passkey.toUpperCase() == existing.passkey.toUpperCase(),
+      );
+      if (result.code == 'INVALID_PASSKEY' ||
+          result.code == 'EMAIL_MISMATCH' ||
+          result.code == 'REVOKED' ||
+          result.code == 'EXPIRED' ||
+          result.code == 'NOT_APPROVED') {
+        await _removePersistedCredential(
+            existing.customerEmail, existing.passkey);
+      }
+      return null;
     }
-    _unlockedSessions.remove(mineralKey);
-    return null;
+
+    return _unlockedSessions[mineralKey];
   }
 
-  /// Submits a customer mineral access request via Supabase RPC.
+  // ---------------------------------------------------------------------------
+  // Customer Request & Multi-Mineral Passkey Verification
+  // ---------------------------------------------------------------------------
+
+  /// Submits a single request containing customer email + one or more selected minerals.
   Future<AccessRequestSubmitResult> submitAccessRequest({
     required String email,
-    required String mineralKey,
+    required List<String> mineralKeys,
   }) async {
     final cleanEmail = email.trim();
     if (cleanEmail.isEmpty) {
@@ -114,22 +277,42 @@ class MineralAccessService {
       );
     }
 
+    final cleanKeys = mineralKeys
+        .map((k) => k.trim())
+        .where((k) => k.isNotEmpty)
+        .toSet()
+        .toList();
+
+    if (cleanKeys.isEmpty) {
+      return const AccessRequestSubmitResult(
+        success: false,
+        code: 'MINERALS_REQUIRED',
+        message: 'Please select at least one mineral to request access.',
+      );
+    }
+
     try {
       final response = await _client.rpc(
         'submit_mineral_access_request',
         params: {
           'p_email': cleanEmail,
-          'p_mineral_key': mineralKey,
+          'p_mineral_keys': cleanKeys,
         },
       );
 
       final data = Map<String, dynamic>.from(response as Map);
+      final returnedKeys = (data['mineral_keys'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          cleanKeys;
+
       return AccessRequestSubmitResult(
         success: data['success'] == true,
         code: data['code']?.toString() ?? 'UNKNOWN',
         message: data['message']?.toString() ?? '',
         requestId: data['request_id']?.toString(),
         status: data['status']?.toString(),
+        mineralKeys: returnedKeys,
       );
     } on PostgrestException catch (e) {
       return AccessRequestSubmitResult(
@@ -146,10 +329,10 @@ class MineralAccessService {
     }
   }
 
-  /// Checks the customer's own latest request status for a specific mineral.
+  /// Checks the customer's own latest request status for their email.
   Future<CustomerRequestStatus?> checkCustomerRequestStatus({
     required String email,
-    required String mineralKey,
+    String? mineralKey,
   }) async {
     final cleanEmail = email.trim();
     if (cleanEmail.isEmpty || !emailRegex.hasMatch(cleanEmail)) return null;
@@ -159,14 +342,20 @@ class MineralAccessService {
         'get_customer_request_status',
         params: {
           'p_email': cleanEmail,
-          'p_mineral_key': mineralKey,
+          if (mineralKey != null && mineralKey.isNotEmpty)
+            'p_mineral_key': mineralKey,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
       if (data['found'] != true) return null;
+      final minerals = (data['mineral_keys'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const <String>[];
       return CustomerRequestStatus(
         requestId: data['request_id']?.toString() ?? '',
         status: data['status']?.toString() ?? 'Pending',
+        mineralKeys: minerals,
         requestedAt: DateTime.tryParse(data['requested_at']?.toString() ?? ''),
         reviewedAt: DateTime.tryParse(data['reviewed_at']?.toString() ?? ''),
         rejectionReason: data['rejection_reason']?.toString(),
@@ -178,15 +367,32 @@ class MineralAccessService {
     }
   }
 
-  /// Verifies a passkey server-side and returns unlocked mineral details.
-  Future<PasskeyUnlockResult> verifyPasskeyAndUnlock({
-    required String mineralKey,
+  /// Verifies email + passkey server-side and unlocks ONLY the minerals
+  /// approved in that request. Unselected minerals stay locked.
+  Future<MultiMineralUnlockResult> verifyAndUnlockMinerals({
+    required String email,
     required String passkey,
-    String? email,
+    bool persistCredential = true,
   }) async {
+    final cleanEmail = email.trim();
     final cleanKey = passkey.trim();
+
+    if (cleanEmail.isEmpty) {
+      return const MultiMineralUnlockResult(
+        valid: false,
+        code: 'EMAIL_REQUIRED',
+        message: 'Please enter your email address.',
+      );
+    }
+    if (!emailRegex.hasMatch(cleanEmail)) {
+      return const MultiMineralUnlockResult(
+        valid: false,
+        code: 'INVALID_EMAIL',
+        message: 'Please enter a valid email address.',
+      );
+    }
     if (cleanKey.isEmpty) {
-      return const PasskeyUnlockResult(
+      return const MultiMineralUnlockResult(
         valid: false,
         code: 'PASSKEY_REQUIRED',
         message: 'Please enter your passkey.',
@@ -195,11 +401,10 @@ class MineralAccessService {
 
     try {
       final response = await _client.rpc(
-        'verify_and_unlock_mineral',
+        'verify_and_unlock_minerals',
         params: {
-          'p_mineral_key': mineralKey,
+          'p_email': cleanEmail,
           'p_passkey': cleanKey,
-          if (email != null && email.trim().isNotEmpty) 'p_email': email.trim(),
         },
       );
 
@@ -207,49 +412,61 @@ class MineralAccessService {
       final valid = data['valid'] == true;
 
       if (!valid) {
-        _unlockedSessions.remove(mineralKey);
-        return PasskeyUnlockResult(
+        _unlockedSessions.removeWhere(
+          (_, s) => s.passkey.toUpperCase() == cleanKey.toUpperCase(),
+        );
+        return MultiMineralUnlockResult(
           valid: false,
           code: data['code']?.toString() ?? 'INVALID_PASSKEY',
           message: data['message']?.toString() ?? 'Invalid or expired passkey.',
         );
       }
 
-      final mineralMap = Map<String, dynamic>.from(data['mineral'] as Map);
       final expiresAt =
           DateTime.tryParse(data['expires_at']?.toString() ?? '') ??
               DateTime.now().toUtc().add(const Duration(hours: 1));
-      final customerEmail = data['customer_email']?.toString() ?? '';
+      final customerEmail = data['customer_email']?.toString() ?? cleanEmail;
+      final mineralsList = (data['minerals'] as List<dynamic>?) ?? const [];
 
-      final session = UnlockedMineralSession(
-        mineralKey: mineralKey,
-        passkey: cleanKey,
-        customerEmail: customerEmail,
-        expiresAt: expiresAt,
-        nameEn: mineralMap['name_en']?.toString() ?? mineralKey,
-        nameAr: mineralMap['name_ar']?.toString() ?? mineralKey,
-        buttonLabelAr: mineralMap['button_label_ar']?.toString() ?? mineralKey,
-        description: mineralMap['description']?.toString() ?? '',
-        photoAsset: mineralMap['photo_asset']?.toString() ?? '',
-        iconAsset: mineralMap['icon_asset']?.toString() ?? '',
-      );
+      final unlocked = <UnlockedMineralSession>[];
+      for (final raw in mineralsList) {
+        final m = Map<String, dynamic>.from(raw as Map);
+        final key = m['mineral_key']?.toString() ?? '';
+        if (key.isEmpty) continue;
+        final session = UnlockedMineralSession(
+          mineralKey: key,
+          passkey: cleanKey,
+          customerEmail: customerEmail,
+          expiresAt: expiresAt,
+          nameEn: m['name_en']?.toString() ?? key,
+          nameAr: m['name_ar']?.toString() ?? key,
+          buttonLabelAr: m['button_label_ar']?.toString() ?? key,
+          description: m['description']?.toString() ?? '',
+          photoAsset: m['photo_asset']?.toString() ?? '',
+          iconAsset: m['icon_asset']?.toString() ?? '',
+        );
+        _unlockedSessions[key] = session;
+        unlocked.add(session);
+      }
 
-      _unlockedSessions[mineralKey] = session;
+      if (persistCredential && unlocked.isNotEmpty) {
+        await _savePersistedCredential(customerEmail, cleanKey);
+      }
 
-      return PasskeyUnlockResult(
+      return MultiMineralUnlockResult(
         valid: true,
         code: 'AUTHORIZED',
         message: data['message']?.toString() ?? 'Access granted.',
-        session: session,
+        unlockedMinerals: unlocked,
       );
     } on PostgrestException catch (e) {
-      return PasskeyUnlockResult(
+      return MultiMineralUnlockResult(
         valid: false,
         code: e.code ?? 'POSTGREST_ERROR',
         message: _friendlyBackendError(e),
       );
     } catch (e) {
-      return PasskeyUnlockResult(
+      return MultiMineralUnlockResult(
         valid: false,
         code: 'NETWORK_ERROR',
         message: 'Unable to verify passkey right now: $e',
@@ -338,7 +555,8 @@ class MineralAccessService {
 
     final mineralsRows = await _client
         .from('minerals')
-        .select('mineral_key, name_en, name_ar, button_label_ar, is_restricted, sort_order')
+        .select(
+            'mineral_key, name_en, name_ar, button_label_ar, is_restricted, sort_order')
         .order('sort_order', ascending: true);
 
     final requestRows = await _client
@@ -348,6 +566,10 @@ class MineralAccessService {
         )
         .order('requested_at', ascending: false);
 
+    final requestItemRows = await _client
+        .from('mineral_access_request_items')
+        .select('request_id, mineral_key');
+
     final passkeyRows = await _client
         .from('mineral_passkeys')
         .select(
@@ -355,16 +577,52 @@ class MineralAccessService {
         )
         .order('issued_at', ascending: false);
 
+    final passkeyMineralRows = await _client
+        .from('mineral_passkey_minerals')
+        .select('passkey_id, mineral_key');
+
     final mineralsMap = <String, MineralCatalogItem>{};
     for (final r in mineralsRows) {
       final item = MineralCatalogItem.fromJson(Map<String, dynamic>.from(r));
       mineralsMap[item.mineralKey] = item;
     }
 
+    final itemsByRequest = <String, List<String>>{};
+    for (final r in requestItemRows) {
+      final reqId = r['request_id']?.toString() ?? '';
+      final mKey = r['mineral_key']?.toString() ?? '';
+      if (reqId.isNotEmpty && mKey.isNotEmpty) {
+        itemsByRequest.putIfAbsent(reqId, () => []).add(mKey);
+      }
+    }
+
+    final mineralsByPasskey = <String, List<String>>{};
+    for (final r in passkeyMineralRows) {
+      final pkId = r['passkey_id']?.toString() ?? '';
+      final mKey = r['mineral_key']?.toString() ?? '';
+      if (pkId.isNotEmpty && mKey.isNotEmpty) {
+        mineralsByPasskey.putIfAbsent(pkId, () => []).add(mKey);
+      }
+    }
+
+    int sortMineralKeys(String a, String b) {
+      final sa = mineralsMap[a]?.sortOrder ?? 999;
+      final sb = mineralsMap[b]?.sortOrder ?? 999;
+      return sa.compareTo(sb);
+    }
+
     final passkeys = <IssuedPasskeyRecord>[];
     final passkeysByRequest = <String, List<IssuedPasskeyRecord>>{};
     for (final r in passkeyRows) {
-      final pk = IssuedPasskeyRecord.fromJson(Map<String, dynamic>.from(r));
+      final map = Map<String, dynamic>.from(r);
+      final pkId = map['id']?.toString() ?? '';
+      final fallbackKey = map['mineral_key']?.toString() ?? '';
+      final keys = List<String>.from(mineralsByPasskey[pkId] ?? const []);
+      if (keys.isEmpty && fallbackKey.isNotEmpty) {
+        keys.add(fallbackKey);
+      }
+      keys.sort(sortMineralKeys);
+      final pk = IssuedPasskeyRecord.fromJson(map, mineralKeys: keys);
       passkeys.add(pk);
       passkeysByRequest.putIfAbsent(pk.requestId, () => []).add(pk);
     }
@@ -373,11 +631,16 @@ class MineralAccessService {
     for (final r in requestRows) {
       final map = Map<String, dynamic>.from(r);
       final reqId = map['id']?.toString() ?? '';
-      final mKey = map['mineral_key']?.toString() ?? '';
+      final fallbackKey = map['mineral_key']?.toString() ?? '';
+      final keys = List<String>.from(itemsByRequest[reqId] ?? const []);
+      if (keys.isEmpty && fallbackKey.isNotEmpty) {
+        keys.add(fallbackKey);
+      }
+      keys.sort(sortMineralKeys);
       requests.add(
         MineralAccessRequestRecord.fromJson(
           map,
-          mineral: mineralsMap[mKey],
+          mineralKeys: keys,
           passkeys: passkeysByRequest[reqId] ?? const [],
         ),
       );
@@ -402,7 +665,19 @@ class MineralAccessService {
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
+          table: 'mineral_access_request_items',
+          callback: (_) => onChanged(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
           table: 'mineral_passkeys',
+          callback: (_) => onChanged(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'mineral_passkey_minerals',
           callback: (_) => onChanged(),
         )
         .subscribe();
@@ -456,11 +731,15 @@ class MineralAccessService {
     if (data['success'] != true) {
       throw Exception(data['message']?.toString() ?? 'Failed to issue passkey.');
     }
+    final keys = (data['mineral_keys'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const <String>[];
     return IssuedPasskeyResponse(
       passkeyId: data['passkey_id']?.toString() ?? '',
       plainPasskey: data['plain_passkey']?.toString() ?? '',
       passkeyHint: data['passkey_hint']?.toString() ?? '',
-      mineralKey: data['mineral_key']?.toString() ?? '',
+      mineralKeys: keys,
       customerEmail: data['customer_email']?.toString() ?? '',
       expiresAt: DateTime.parse(data['expires_at'].toString()),
     );
@@ -506,7 +785,7 @@ class MineralAccessService {
         e.code == 'PGRST202' ||
         e.code == '42P01' ||
         msg.contains('Could not find the')) {
-      return 'Supabase tables/functions are not installed yet. Run supabase/migrations/001_mineral_access_system.sql in your Supabase SQL Editor.';
+      return 'Supabase tables/functions are not updated yet. Run supabase/migrations/001 and 002 in your Supabase SQL Editor.';
     }
     return msg;
   }
@@ -522,6 +801,7 @@ class AccessRequestSubmitResult {
   final String message;
   final String? requestId;
   final String? status;
+  final List<String> mineralKeys;
 
   const AccessRequestSubmitResult({
     required this.success,
@@ -529,12 +809,14 @@ class AccessRequestSubmitResult {
     required this.message,
     this.requestId,
     this.status,
+    this.mineralKeys = const [],
   });
 }
 
 class CustomerRequestStatus {
   final String requestId;
   final String status;
+  final List<String> mineralKeys;
   final DateTime? requestedAt;
   final DateTime? reviewedAt;
   final String? rejectionReason;
@@ -543,6 +825,7 @@ class CustomerRequestStatus {
   const CustomerRequestStatus({
     required this.requestId,
     required this.status,
+    this.mineralKeys = const [],
     this.requestedAt,
     this.reviewedAt,
     this.rejectionReason,
@@ -576,17 +859,17 @@ class UnlockedMineralSession {
   });
 }
 
-class PasskeyUnlockResult {
+class MultiMineralUnlockResult {
   final bool valid;
   final String code;
   final String message;
-  final UnlockedMineralSession? session;
+  final List<UnlockedMineralSession> unlockedMinerals;
 
-  const PasskeyUnlockResult({
+  const MultiMineralUnlockResult({
     required this.valid,
     required this.code,
     required this.message,
-    this.session,
+    this.unlockedMinerals = const [],
   });
 }
 
@@ -629,7 +912,7 @@ class MineralCatalogItem {
 class IssuedPasskeyRecord {
   final String id;
   final String requestId;
-  final String mineralKey;
+  final List<String> mineralKeys;
   final String customerEmail;
   final String passkeyHint;
   final String status;
@@ -643,7 +926,7 @@ class IssuedPasskeyRecord {
   const IssuedPasskeyRecord({
     required this.id,
     required this.requestId,
-    required this.mineralKey,
+    required this.mineralKeys,
     required this.customerEmail,
     required this.passkeyHint,
     required this.status,
@@ -665,11 +948,14 @@ class IssuedPasskeyRecord {
     return status;
   }
 
-  factory IssuedPasskeyRecord.fromJson(Map<String, dynamic> json) {
+  factory IssuedPasskeyRecord.fromJson(
+    Map<String, dynamic> json, {
+    List<String> mineralKeys = const [],
+  }) {
     return IssuedPasskeyRecord(
       id: json['id']?.toString() ?? '',
       requestId: json['request_id']?.toString() ?? '',
-      mineralKey: json['mineral_key']?.toString() ?? '',
+      mineralKeys: mineralKeys,
       customerEmail: json['customer_email']?.toString() ?? '',
       passkeyHint: json['passkey_hint']?.toString() ?? '••••',
       status: json['status']?.toString() ?? 'Active',
@@ -688,27 +974,25 @@ class IssuedPasskeyRecord {
 class MineralAccessRequestRecord {
   final String id;
   final String customerEmail;
-  final String mineralKey;
+  final List<String> mineralKeys;
   final String status;
   final DateTime requestedAt;
   final DateTime? reviewedAt;
   final String? reviewedBy;
   final String? adminNotes;
   final String? rejectionReason;
-  final MineralCatalogItem? mineral;
   final List<IssuedPasskeyRecord> passkeys;
 
   const MineralAccessRequestRecord({
     required this.id,
     required this.customerEmail,
-    required this.mineralKey,
+    required this.mineralKeys,
     required this.status,
     required this.requestedAt,
     this.reviewedAt,
     this.reviewedBy,
     this.adminNotes,
     this.rejectionReason,
-    this.mineral,
     this.passkeys = const [],
   });
 
@@ -721,13 +1005,13 @@ class MineralAccessRequestRecord {
 
   factory MineralAccessRequestRecord.fromJson(
     Map<String, dynamic> json, {
-    MineralCatalogItem? mineral,
+    List<String> mineralKeys = const [],
     List<IssuedPasskeyRecord> passkeys = const [],
   }) {
     return MineralAccessRequestRecord(
       id: json['id']?.toString() ?? '',
       customerEmail: json['customer_email']?.toString() ?? '',
-      mineralKey: json['mineral_key']?.toString() ?? '',
+      mineralKeys: mineralKeys,
       status: json['status']?.toString() ?? 'Pending',
       requestedAt: DateTime.tryParse(json['requested_at']?.toString() ?? '') ??
           DateTime.now().toUtc(),
@@ -735,7 +1019,6 @@ class MineralAccessRequestRecord {
       reviewedBy: json['reviewed_by']?.toString(),
       adminNotes: json['admin_notes']?.toString(),
       rejectionReason: json['rejection_reason']?.toString(),
-      mineral: mineral,
       passkeys: passkeys,
     );
   }
@@ -767,7 +1050,7 @@ class IssuedPasskeyResponse {
   final String passkeyId;
   final String plainPasskey;
   final String passkeyHint;
-  final String mineralKey;
+  final List<String> mineralKeys;
   final String customerEmail;
   final DateTime expiresAt;
 
@@ -775,7 +1058,7 @@ class IssuedPasskeyResponse {
     required this.passkeyId,
     required this.plainPasskey,
     required this.passkeyHint,
-    required this.mineralKey,
+    required this.mineralKeys,
     required this.customerEmail,
     required this.expiresAt,
   });

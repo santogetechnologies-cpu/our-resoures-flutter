@@ -450,7 +450,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 
   Future<void> _syncRestrictionsAndLoadData() async {
-    await MineralAccessService.instance.syncRestrictedMinerals();
+    await Future.wait([
+      MineralAccessService.instance.syncRestrictedMinerals(),
+      MineralAccessService.instance.restoreAndValidatePersistedAccess(),
+    ]);
     if (mounted) {
       setState(() {});
     }
