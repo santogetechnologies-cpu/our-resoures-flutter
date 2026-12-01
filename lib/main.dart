@@ -4,11 +4,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/theme/app_theme.dart';
 import 'features/start/start_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: 'https://ixiqxjehitfgdfomyffs.supabase.co',
+    publishableKey: 'sb_publishable__sKDe2K6_6FiJyU5eY8Ehg_Kal-BBkB',
+  );
 
   // Set Mapbox Access Token on mobile platforms
   if (!kIsWeb) {
