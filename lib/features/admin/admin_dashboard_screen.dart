@@ -186,10 +186,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  Future<T?> _showLtrDialog<T>({
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
+  }) {
+    return showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: builder(ctx),
+      ),
+    );
+  }
+
   Future<void> _rejectRequestDialog(MineralAccessRequestRecord req) async {
     final reasonCtrl = TextEditingController(text: req.rejectionReason ?? '');
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
         title: const Text('Reject Access Request'),
         content: SizedBox(
@@ -247,13 +260,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _issuePasskeyDialog(MineralAccessRequestRecord req) async {
     int selectedDays = 30;
+    bool useCustomExpiry = false;
+    final now = DateTime.now();
+    DateTime customExpiryLocal = DateTime(now.year, now.month, now.day + 1, 23, 59);
     final customCtrl = TextEditingController();
     bool useCustom = false;
     bool issuing = false;
     String? errorText;
 
-    final issued = await showDialog<IssuedPasskeyResponse>(
-      context: context,
+    final issued = await _showLtrDialog<IssuedPasskeyResponse>(
       barrierDismissible: false,
       builder: (ctx) {
         return StatefulBuilder(
@@ -261,70 +276,193 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             return AlertDialog(
               title: const Text('Issue Access Passkey'),
               content: SizedBox(
-                width: 460,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _kvLine('Customer', req.customerEmail),
-                    const SizedBox(height: 4),
-                    _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
-                    const Divider(height: 22),
-                    const Text(
-                      'Passkey Validity Period',
-                      style:
-                          TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [7, 30, 90, 365].map((days) {
-                        final active = selectedDays == days;
-                        return ChoiceChip(
-                          label: Text('$days days'),
-                          selected: active,
-                          onSelected: (_) =>
-                              setModalState(() => selectedDays = days),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 14),
-                    SwitchListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Specify Custom Passkey (Optional)',
-                        style: TextStyle(fontSize: 13.5),
+                width: 480,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _kvLine('Customer', req.customerEmail),
+                      const SizedBox(height: 4),
+                      _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
+                      const Divider(height: 22),
+                      const Text(
+                        'Passkey Validity Period',
+                        style: TextStyle(
+                            fontWeight: FontWeight.w600, fontSize: 13),
                       ),
-                      subtitle: const Text(
-                        'Leave off for cryptographically random server generation',
-                        style: TextStyle(fontSize: 11.5),
-                      ),
-                      value: useCustom,
-                      onChanged: (v) => setModalState(() => useCustom = v),
-                    ),
-                    if (useCustom) ...[
                       const SizedBox(height: 8),
-                      TextField(
-                        controller: customCtrl,
-                        textCapitalization: TextCapitalization.characters,
-                        decoration: const InputDecoration(
-                          labelText: 'Custom Passkey (min 8 characters)',
-                          border: OutlineInputBorder(),
-                        ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ...[7, 30, 90, 365].map((days) {
+                            final active =
+                                !useCustomExpiry && selectedDays == days;
+                            return ChoiceChip(
+                              label: Text('$days days'),
+                              selected: active,
+                              onSelected: (_) => setModalState(() {
+                                useCustomExpiry = false;
+                                selectedDays = days;
+                                errorText = null;
+                              }),
+                            );
+                          }),
+                          ChoiceChip(
+                            avatar: const Icon(Icons.event_available_outlined,
+                                size: 16),
+                            label: const Text('Custom Date & Time'),
+                            selected: useCustomExpiry,
+                            onSelected: (_) => setModalState(() {
+                              useCustomExpiry = true;
+                              errorText = null;
+                            }),
+                          ),
+                        ],
                       ),
-                    ],
-                    if (errorText != null) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        errorText!,
-                        style: const TextStyle(
-                          color: Color(0xFFB3261E),
-                          fontSize: 12.5,
+                      if (useCustomExpiry) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFFE2E8F0)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(
+                                          Icons.calendar_today_outlined,
+                                          size: 16),
+                                      label: Text(
+                                        intl.DateFormat('yyyy-MM-dd')
+                                            .format(customExpiryLocal),
+                                      ),
+                                      onPressed: () async {
+                                        final today = DateTime.now();
+                                        final picked = await showDatePicker(
+                                          context: ctx,
+                                          initialDate: customExpiryLocal.isBefore(
+                                                  DateTime(today.year,
+                                                      today.month, today.day))
+                                              ? today
+                                              : customExpiryLocal,
+                                          firstDate: DateTime(today.year,
+                                              today.month, today.day),
+                                          lastDate: DateTime(today.year + 10),
+                                          builder: (c, child) => Directionality(
+                                            textDirection: TextDirection.ltr,
+                                            child: child!,
+                                          ),
+                                        );
+                                        if (picked != null) {
+                                          setModalState(() {
+                                            customExpiryLocal = DateTime(
+                                              picked.year,
+                                              picked.month,
+                                              picked.day,
+                                              customExpiryLocal.hour,
+                                              customExpiryLocal.minute,
+                                            );
+                                            errorText = null;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      icon: const Icon(
+                                          Icons.access_time_outlined,
+                                          size: 16),
+                                      label: Text(
+                                        intl.DateFormat('HH:mm')
+                                            .format(customExpiryLocal),
+                                      ),
+                                      onPressed: () async {
+                                        final picked = await showTimePicker(
+                                          context: ctx,
+                                          initialTime: TimeOfDay.fromDateTime(
+                                              customExpiryLocal),
+                                          builder: (c, child) => Directionality(
+                                            textDirection: TextDirection.ltr,
+                                            child: child!,
+                                          ),
+                                        );
+                                        if (picked != null) {
+                                          setModalState(() {
+                                            customExpiryLocal = DateTime(
+                                              customExpiryLocal.year,
+                                              customExpiryLocal.month,
+                                              customExpiryLocal.day,
+                                              picked.hour,
+                                              picked.minute,
+                                            );
+                                            errorText = null;
+                                          });
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'Expires at: ${intl.DateFormat('yyyy-MM-dd HH:mm').format(customExpiryLocal)} (Local time)',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF475569),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: 14),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Specify Custom Passkey (Optional)',
+                          style: TextStyle(fontSize: 13.5),
+                        ),
+                        subtitle: const Text(
+                          'Leave off for cryptographically random server generation',
+                          style: TextStyle(fontSize: 11.5),
+                        ),
+                        value: useCustom,
+                        onChanged: (v) => setModalState(() => useCustom = v),
                       ),
+                      if (useCustom) ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: customCtrl,
+                          textCapitalization: TextCapitalization.characters,
+                          decoration: const InputDecoration(
+                            labelText: 'Custom Passkey (min 8 characters)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+                      if (errorText != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          errorText!,
+                          style: const TextStyle(
+                            color: Color(0xFFB3261E),
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               actions: [
@@ -340,6 +478,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   onPressed: issuing
                       ? null
                       : () async {
+                          if (useCustomExpiry &&
+                              !customExpiryLocal.isAfter(DateTime.now())) {
+                            setModalState(() => errorText =
+                                'Selected expiry date and time must be in the future.');
+                            return;
+                          }
                           if (useCustom && customCtrl.text.trim().length < 8) {
                             setModalState(() => errorText =
                                 'Custom passkey must be at least 8 characters.');
@@ -353,6 +497,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             final response = await _service.issuePasskey(
                               requestId: req.id,
                               expiresInDays: selectedDays,
+                              expiresAt:
+                                  useCustomExpiry ? customExpiryLocal : null,
                               customPasskey: useCustom ? customCtrl.text : null,
                             );
                             if (ctx.mounted) Navigator.pop(ctx, response);
@@ -389,8 +535,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _showIssuedPasskeyModal(IssuedPasskeyResponse issued) async {
-    await showDialog<void>(
-      context: context,
+    await _showLtrDialog<void>(
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         title: const Row(
@@ -475,8 +620,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _revokeRequestAccessDialog(
       MineralAccessRequestRecord req) async {
     final reasonCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
         title: const Text('Revoke Customer Access'),
         content: SizedBox(
@@ -531,8 +675,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _revokeSinglePasskey(IssuedPasskeyRecord pk) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
         title: const Text('Revoke Passkey'),
         content: Text(
@@ -569,8 +712,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Future<void> _showRequestDetailsDialog(MineralAccessRequestRecord req) async {
-    await showDialog<void>(
-      context: context,
+    await _showLtrDialog<void>(
       builder: (ctx) => AlertDialog(
         title: const Text('Access Request Details'),
         content: SizedBox(

@@ -711,10 +711,12 @@ END;
 $$;
 
 -- 8E. Admin: Issue Secure Server-Side Passkey (Hashed at Rest)
+DROP FUNCTION IF EXISTS public.admin_issue_passkey(uuid, integer, text);
 CREATE OR REPLACE FUNCTION public.admin_issue_passkey(
   p_request_id uuid,
   p_expires_in_days integer DEFAULT 30,
-  p_custom_passkey text DEFAULT NULL
+  p_custom_passkey text DEFAULT NULL,
+  p_expires_at timestamptz DEFAULT NULL
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -738,11 +740,22 @@ BEGIN
     RAISE EXCEPTION 'Unauthorized: Administrator privileges required';
   END IF;
 
-  IF p_expires_in_days IS NULL OR p_expires_in_days < 1 OR p_expires_in_days > 3650 THEN
-    RETURN jsonb_build_object(
-      'success', false,
-      'message', 'Expiry days must be between 1 and 3650.'
-    );
+  IF p_expires_at IS NOT NULL THEN
+    IF p_expires_at <= now() THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'message', 'Custom expiry date and time must be in the future.'
+      );
+    END IF;
+    v_expires_at := p_expires_at;
+  ELSE
+    IF p_expires_in_days IS NULL OR p_expires_in_days < 1 OR p_expires_in_days > 3650 THEN
+      RETURN jsonb_build_object(
+        'success', false,
+        'message', 'Expiry days must be between 1 and 3650.'
+      );
+    END IF;
+    v_expires_at := now() + make_interval(days => p_expires_in_days);
   END IF;
 
   SELECT * INTO v_req
@@ -792,7 +805,6 @@ BEGIN
   v_normalized := upper(trim(v_plain_passkey));
   v_hash := encode(digest('alamri_mineral_pk_v1:' || v_normalized, 'sha256'), 'hex');
   v_hint := '••••-' || right(v_normalized, 4);
-  v_expires_at := now() + make_interval(days => p_expires_in_days);
 
   -- Revoke any previous active passkey for this same request
   UPDATE public.mineral_passkeys
@@ -952,8 +964,8 @@ GRANT EXECUTE ON FUNCTION public.verify_and_unlock_mineral(text, text, text) TO 
 REVOKE ALL ON FUNCTION public.admin_review_request(uuid, text, text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_review_request(uuid, text, text, text) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.admin_issue_passkey(uuid, integer, text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.admin_issue_passkey(uuid, integer, text) TO authenticated;
+REVOKE ALL ON FUNCTION public.admin_issue_passkey(uuid, integer, text, timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.admin_issue_passkey(uuid, integer, text, timestamptz) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.admin_revoke_passkey(uuid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.admin_revoke_passkey(uuid, text) TO authenticated;

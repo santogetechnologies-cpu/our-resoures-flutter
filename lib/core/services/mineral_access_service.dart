@@ -439,6 +439,7 @@ class MineralAccessService {
   Future<IssuedPasskeyResponse> issuePasskey({
     required String requestId,
     int expiresInDays = 30,
+    DateTime? expiresAt,
     String? customPasskey,
   }) async {
     final response = await _client.rpc(
@@ -446,6 +447,7 @@ class MineralAccessService {
       params: {
         'p_request_id': requestId,
         'p_expires_in_days': expiresInDays,
+        if (expiresAt != null) 'p_expires_at': expiresAt.toUtc().toIso8601String(),
         if (customPasskey != null && customPasskey.trim().isNotEmpty)
           'p_custom_passkey': customPasskey.trim(),
       },
