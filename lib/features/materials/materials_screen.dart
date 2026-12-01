@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart';
 import '../../core/constants/app_assets.dart';
+import '../../core/services/mineral_access_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/map_shell.dart';
 import '../../core/dialogs/app_popup_dialog.dart';
 import '../../core/dialogs/pdf_viewer_dialog.dart';
+import 'restricted_mineral_dialog.dart';
 
 class MaterialLocation {
   final double latitude;
@@ -444,7 +446,24 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   @override
   void initState() {
     super.initState();
-    _loadExcelData();
+    _syncRestrictionsAndLoadData();
+  }
+
+  Future<void> _syncRestrictionsAndLoadData() async {
+    await MineralAccessService.instance.syncRestrictedMinerals();
+    if (mounted) {
+      setState(() {});
+    }
+    await _loadExcelData();
+  }
+
+  Future<void> _clearMapMarkers() async {
+    if (kIsWeb && _mapController != null) {
+      _mapController!.clearWebMarkers();
+    } else if (_mapController?.pointAnnotationManager != null) {
+      await _mapController!.pointAnnotationManager!.deleteAll();
+      _annotationMaterialMap.clear();
+    }
   }
 
   Future<void> _loadExcelData() async {
@@ -470,7 +489,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
           _isLoading = false;
         });
         if (_mapController != null) {
-          _onMetalSelected('Copper', showPopup: false);
+          _onMetalSelected('Feldspar', showPopup: false);
         }
       }
     } catch (e) {
@@ -486,6 +505,31 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     }
 
     final info = _mineralsData[metalEn];
+    UnlockedMineralSession? unlockedSession;
+
+    // Enforce restriction for the 11 strategic minerals at both UI & backend
+    if (MineralAccessService.instance.isRestricted(metalEn)) {
+      unlockedSession =
+          await MineralAccessService.instance.revalidateSessionAccess(metalEn);
+
+      if (!mounted) return;
+
+      if (unlockedSession == null) {
+        await _clearMapMarkers();
+        if (!showPopup) return;
+
+        unlockedSession = await RestrictedMineralDialog.show(
+          context,
+          mineralKey: metalEn,
+          mineralTitleAr: info?.nameAr ?? metalEn,
+          mineralLabelAr: _metalButtonLabels[metalEn] ?? metalEn,
+        );
+
+        if (!mounted) return;
+        setState(() {});
+        if (unlockedSession == null) return;
+      }
+    }
 
     // Filter locations for this metal
     final filtered = _allLocations.where(
@@ -572,12 +616,22 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     }
 
     // Show specimen popup dialog matching Android popup_layout.xml (metalInfoPopUp)
-    if (showPopup && info != null) {
+    final resolvedTitle = unlockedSession?.nameAr.isNotEmpty == true
+        ? unlockedSession!.nameAr
+        : (info?.nameAr ?? '');
+    final resolvedPhoto = unlockedSession?.photoAsset.isNotEmpty == true
+        ? unlockedSession!.photoAsset
+        : info?.photoAsset;
+    final resolvedDesc = unlockedSession?.description.isNotEmpty == true
+        ? unlockedSession!.description
+        : (info?.description ?? '');
+
+    if (showPopup && (info != null || unlockedSession != null)) {
       AppPopupDialog.show(
         context,
-        title: info.nameAr,
-        imageAsset: info.photoAsset,
-        description: info.description,
+        title: resolvedTitle,
+        imageAsset: resolvedPhoto,
+        description: resolvedDesc,
       );
     }
 
@@ -649,6 +703,10 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
 
   Widget _buildMetalLayerButton(String key, String arabicLabel) {
+    final isRestricted = MineralAccessService.instance.isRestricted(key);
+    final isUnlocked =
+        isRestricted && MineralAccessService.instance.isSessionUnlockedLocally(key);
+
     return Container(
       width: double.infinity,
       height: 70,
@@ -673,17 +731,44 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppColors.borderRadius),
           onTap: () => _onMetalSelected(key),
-          child: Center(
-            child: Text(
-              arabicLabel,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: 'NotoKufi',
-                fontSize: 25,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textBlack,
+          child: Stack(
+            children: [
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 38),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      arabicLabel,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontFamily: 'NotoKufi',
+                        fontSize: 25,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textBlack,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              if (isRestricted)
+                Positioned(
+                  left: 14,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: Icon(
+                      isUnlocked
+                          ? Icons.lock_open_rounded
+                          : Icons.lock_outline_rounded,
+                      size: 20,
+                      color: isUnlocked
+                          ? const Color(0xFF1F6E43)
+                          : AppColors.solidBrown.withOpacity(0.85),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -699,7 +784,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       onMapCreated: (controller) {
         _mapController = controller;
         if (_allLocations.isNotEmpty) {
-          _onMetalSelected('Copper', showPopup: false);
+          _onMetalSelected('Feldspar', showPopup: false);
         }
       },
       sidebarContent: Column(
