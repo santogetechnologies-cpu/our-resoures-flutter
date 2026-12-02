@@ -2102,7 +2102,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                   ),
                   SizedBox(
-                    width: 240,
+                    width: 255,
                     child: DropdownButtonFormField<String>(
                       initialValue: _mineralFilter,
                       isExpanded: true,
@@ -2118,7 +2118,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           (m) => DropdownMenuItem(
                             value: m.mineralKey,
                             child: Text(
-                              '${m.nameEn} (${m.buttonLabelAr})',
+                              m.displayLabel,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
@@ -2895,27 +2895,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                             const SizedBox(width: 10),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    m.nameEn,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 14.5,
-                                      color: _AdminColors.ink,
-                                    ),
-                                  ),
-                                  Text(
-                                    m.nameAr,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 12.5,
-                                      color: _AdminColors.inkMuted,
-                                    ),
-                                  ),
-                                ],
+                              child: Text(
+                                m.displayLabel,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14.5,
+                                  color: _AdminColors.ink,
+                                ),
                               ),
                             ),
                           ],
@@ -2988,10 +2976,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final list = _snapshot?.minerals ?? const [];
     for (final m in list) {
       if (m.mineralKey == mineralKey) {
-        return '${m.nameEn} (${m.buttonLabelAr})';
+        return m.displayLabel;
       }
     }
-    return mineralKey;
+    return MineralAccessService.formatMineralKeyFallback(mineralKey);
   }
 
   String _mineralsSummary(List<String> keys) {

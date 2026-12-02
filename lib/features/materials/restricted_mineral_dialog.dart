@@ -227,11 +227,13 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
       Navigator.of(context).pop(matchingSession);
     } else {
       final unlockedNames =
-          result.unlockedMinerals.map((m) => m.nameEn).join(', ');
+          result.unlockedMinerals.map((m) => m.displayLabel).join(', ');
+      final currentLabel =
+          MineralAccessService.formatMineralKeyFallback(widget.mineralKey);
       setState(() {
         _feedbackIsError = false;
         _feedbackMessage =
-            'Passkey verified! Unlocked mineral(s): $unlockedNames. Note: ${widget.mineralKey} was not included in this passkey and remains locked.';
+            'Passkey verified! Unlocked mineral(s): $unlockedNames. Note: $currentLabel was not included in this passkey and remains locked.';
       });
     }
   }
@@ -316,7 +318,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${widget.mineralTitleAr}  •  معلومات مقيدة',
+                              '${MineralAccessService.formatMineralLabel(nameAr: widget.mineralLabelAr, nameEn: widget.mineralKey)}  •  معلومات مقيدة',
                               style: TextStyle(
                                 fontFamily: 'NotoKufi',
                                 fontSize: 13,
@@ -612,7 +614,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                       children: [
                         Expanded(
                           child: Text(
-                            '${index + 1}. ${item.nameEn}',
+                            '${index + 1}. ${item.displayLabel}',
                             style: TextStyle(
                               fontFamily: 'NotoKufi',
                               fontSize: 13,
@@ -624,7 +626,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                         ),
                         if (alreadyUnlocked)
                           Container(
-                            margin: const EdgeInsets.only(right: 8),
+                            margin: const EdgeInsets.only(left: 8),
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 7, vertical: 2),
                             decoration: BoxDecoration(
@@ -640,14 +642,6 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
                               ),
                             ),
                           ),
-                        Text(
-                          item.nameAr,
-                          style: const TextStyle(
-                            fontFamily: 'NotoKufi',
-                            fontSize: 13,
-                            color: Color(0xFF5A4A3A),
-                          ),
-                        ),
                       ],
                     ),
                   );
@@ -958,7 +952,7 @@ class _RestrictedMineralDialogState extends State<RestrictedMineralDialog> {
           if (status.mineralKeys.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text(
-              'Minerals (${status.mineralKeys.length}): ${status.mineralKeys.join(', ')}',
+              'Minerals (${status.mineralKeys.length}): ${status.mineralKeys.map(MineralAccessService.formatMineralKeyFallback).join(', ')}',
               style: const TextStyle(
                 fontFamily: 'NotoKufi',
                 fontSize: 12,

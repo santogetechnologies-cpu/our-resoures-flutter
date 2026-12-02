@@ -14,6 +14,11 @@ class RestrictedMineralOption {
     required this.nameEn,
     required this.nameAr,
   });
+
+  String get displayLabel => MineralAccessService.formatMineralLabel(
+        nameAr: nameAr,
+        nameEn: nameEn,
+      );
 }
 
 /// Tracks all mineral authorization, multi-mineral request submission,
@@ -72,6 +77,29 @@ class MineralAccessService {
   static final RegExp emailRegex = RegExp(
     r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$',
   );
+
+  /// Formats mineral names consistently as `Arabic (English)`.
+  static String formatMineralLabel({
+    required String nameAr,
+    required String nameEn,
+  }) {
+    final ar = nameAr.trim();
+    final rawEn = nameEn.trim();
+    final en = rawEn == 'SilicaSand' ? 'Silica Sand' : rawEn;
+    if (ar.isEmpty) return en;
+    if (en.isEmpty || ar == en) return ar;
+    return '$ar ($en)';
+  }
+
+  /// Resolves the `Arabic (English)` display label for a restricted mineral key.
+  static String formatMineralKeyFallback(String mineralKey) {
+    for (final opt in restrictedMineralOptions) {
+      if (opt.mineralKey == mineralKey) {
+        return opt.displayLabel;
+      }
+    }
+    return mineralKey;
+  }
 
   Set<String> _restrictedKeys = Set<String>.from(defaultRestrictedMinerals);
   final Map<String, UnlockedMineralSession> _unlockedSessions = {};
@@ -857,6 +885,11 @@ class UnlockedMineralSession {
     required this.photoAsset,
     required this.iconAsset,
   });
+
+  String get displayLabel => MineralAccessService.formatMineralLabel(
+        nameAr: buttonLabelAr.isNotEmpty ? buttonLabelAr : nameAr,
+        nameEn: nameEn,
+      );
 }
 
 class MultiMineralUnlockResult {
@@ -907,6 +940,11 @@ class MineralCatalogItem {
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
     );
   }
+
+  String get displayLabel => MineralAccessService.formatMineralLabel(
+        nameAr: buttonLabelAr.isNotEmpty ? buttonLabelAr : nameAr,
+        nameEn: nameEn,
+      );
 }
 
 class IssuedPasskeyRecord {
