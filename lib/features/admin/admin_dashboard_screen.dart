@@ -1021,7 +1021,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         final isDesktop = constraints.maxWidth >= 960;
         return Scaffold(
           key: _scaffoldKey,
-          drawer: isDesktop ? null : Drawer(child: _buildSidebar()),
+          drawer: isDesktop
+              ? null
+              : Drawer(
+                  width: 292,
+                  backgroundColor: Colors.transparent,
+                  child: _buildSidebar(),
+                ),
           appBar: isDesktop
               ? null
               : AppBar(
@@ -1046,13 +1052,36 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
           body: Row(
             children: [
-              if (isDesktop) SizedBox(width: 264, child: _buildSidebar()),
+              if (isDesktop) SizedBox(width: 292, child: _buildSidebar()),
               Expanded(
-                child: Column(
-                  children: [
-                    if (isDesktop) _buildDesktopTopBar(),
-                    Expanded(child: _buildMainBody(isDesktop)),
-                  ],
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xFFFAF7F2),
+                        Color(0xFFF3EEE6),
+                      ],
+                    ),
+                  ),
+                  child: Stack(
+                    children: [
+                      const Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _CanvasWatermarkPainter(),
+                          ),
+                        ),
+                      ),
+                      Column(
+                        children: [
+                          if (isDesktop) _buildDesktopTopBar(),
+                          Expanded(child: _buildMainBody(isDesktop)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1321,214 +1350,244 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            _AdminColors.espressoDark,
-            _AdminColors.espressoMid,
+            Color(0xFF23140C),
+            Color(0xFF2D1A10),
+            Color(0xFF1A0F09),
           ],
         ),
         border: Border(
-          right: BorderSide(color: _AdminColors.espressoBorder),
+          right: BorderSide(color: Color(0xFF3E2B1F)),
         ),
       ),
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
-              child: Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 42,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          _AdminColors.gold,
-                          _AdminColors.bronze,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                      boxShadow: [
-                        BoxShadow(
-                          color: _AdminColors.gold.withValues(alpha: 0.25),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.diamond_outlined,
-                      color: Color(0xFF1E140E),
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Al-Amri Admin',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 0.2,
-                          ),
-                        ),
-                        SizedBox(height: 1),
-                        Text(
-                          'MINERAL ACCESS PORTAL',
-                          style: TextStyle(
-                            color: _AdminColors.gold,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+      child: Stack(
+        children: [
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: _SidebarAtmospherePainter(),
               ),
             ),
-            const Divider(color: _AdminColors.espressoBorder, height: 1),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Text(
-                'MANAGEMENT',
-                style: TextStyle(
-                  color: Color(0xFF8C7B6E),
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ),
-            _sidebarNavItem(
-              index: 0,
-              icon: Icons.inbox_rounded,
-              label: 'Mineral Access Requests',
-              badgeCount: _snapshot?.pendingRequests,
-            ),
-            _sidebarNavItem(
-              index: 1,
-              icon: Icons.vpn_key_rounded,
-              label: 'Issued Passkeys',
-              badgeCount: _snapshot?.activePasskeysCount,
-              badgeColor: const Color(0xFF1F6E43),
-            ),
-            _sidebarNavItem(
-              index: 2,
-              icon: Icons.lock_outline_rounded,
-              label: 'Restricted Minerals (11)',
-            ),
-            const Spacer(),
-            Container(
-              margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: _AdminColors.espressoCard,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: _AdminColors.espressoBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+          ),
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+                  child: Row(
                     children: [
                       Container(
-                        width: 9,
-                        height: 9,
+                        width: 46,
+                        height: 46,
                         decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _realtimeConnected
-                              ? const Color(0xFF34D399)
-                              : Colors.amber,
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xFFF6D38C),
+                              Color(0xFFC5823A),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(13),
                           boxShadow: [
                             BoxShadow(
-                              color: (_realtimeConnected
-                                      ? const Color(0xFF34D399)
-                                      : Colors.amber)
-                                  .withValues(alpha: 0.45),
-                              blurRadius: 6,
-                              spreadRadius: 1,
+                              color: const Color(0xFFE5AE62)
+                                  .withValues(alpha: 0.36),
+                              blurRadius: 18,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.diamond_outlined,
+                          color: Color(0xFF22140C),
+                          size: 24,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Al-Amri Admin',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 17.5,
+                                fontWeight: FontWeight.bold,
+                                letterSpacing: 0.15,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'MINERAL ACCESS PORTAL',
+                              style: TextStyle(
+                                color: Color(0xFFD9A760),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.15,
+                              ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _realtimeConnected
-                              ? 'Live Updates Active'
-                              : 'Connecting Realtime...',
-                          style: const TextStyle(
-                            color: Color(0xFFF3ECE4),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
                     ],
-                  ),
-                  const SizedBox(height: 10),
-                  const Divider(color: _AdminColors.espressoBorder, height: 1),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 14,
-                        backgroundColor:
-                            _AdminColors.gold.withValues(alpha: 0.2),
-                        child: Text(
-                          adminInitial,
-                          style: const TextStyle(
-                            color: _AdminColors.gold,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          adminEmail,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFFCBBFB4),
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 18),
-              child: OutlinedButton.icon(
-                onPressed: _handleSignOut,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: const Color(0xFFFCA5A5),
-                  side: const BorderSide(color: _AdminColors.espressoBorder),
-                  backgroundColor:
-                      const Color(0xFFB91C1C).withValues(alpha: 0.08),
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                icon: const Icon(Icons.logout_rounded, size: 18),
-                label: const Text('Sign Out'),
-              ),
+                const Divider(color: Color(0xFF3C291E), height: 1),
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(22, 20, 22, 10),
+                  child: Text(
+                    'MANAGEMENT',
+                    style: TextStyle(
+                      color: Color(0xFF9F8B7B),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.25,
+                    ),
+                  ),
+                ),
+                _sidebarNavItem(
+                  index: 0,
+                  icon: Icons.inbox_rounded,
+                  label: 'Mineral Access Requests',
+                  badgeCount: _snapshot?.pendingRequests,
+                ),
+                _sidebarNavItem(
+                  index: 1,
+                  icon: Icons.vpn_key_rounded,
+                  label: 'Issued Passkeys',
+                  badgeCount: _snapshot?.activePasskeysCount,
+                  badgeColor: const Color(0xFF138F4F),
+                ),
+                _sidebarNavItem(
+                  index: 2,
+                  icon: Icons.lock_outline_rounded,
+                  label: 'Restricted Minerals (11)',
+                ),
+                const Spacer(),
+                Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF21140E).withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFF4B3427)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: _realtimeConnected
+                                  ? const Color(0xFF2BD97C)
+                                  : Colors.amber,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: (_realtimeConnected
+                                          ? const Color(0xFF2BD97C)
+                                          : Colors.amber)
+                                      .withValues(alpha: 0.45),
+                                  blurRadius: 6,
+                                  spreadRadius: 1,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              _realtimeConnected
+                                  ? 'Live Updates Active'
+                                  : 'Connecting Realtime...',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      const Divider(color: Color(0xFF39271D), height: 1),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: const Color(0xFF5D3E25),
+                              border: Border.all(
+                                color: const Color(0xFF8B623E),
+                              ),
+                            ),
+                            child: Text(
+                              adminInitial,
+                              style: const TextStyle(
+                                color: Color(0xFFF3D5A5),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              adminEmail,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFE7DDD3),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _handleSignOut,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFF6C2B8),
+                        side: const BorderSide(color: Color(0xFF72332A)),
+                        backgroundColor:
+                            const Color(0xFF3A1914).withValues(alpha: 0.88),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.logout_rounded, size: 18),
+                      label: const Text(
+                        'Sign Out',
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1542,26 +1601,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }) {
     final active = _selectedSection == index;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
       child: Material(
-        color: active ? _AdminColors.espressoCard : Colors.transparent,
-        borderRadius: BorderRadius.circular(12),
+        color: active
+            ? const Color(0xFF3B2518).withValues(alpha: 0.90)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          hoverColor: _AdminColors.espressoCard.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(14),
+          hoverColor: const Color(0xFF362217).withValues(alpha: 0.60),
           onTap: () {
             setState(() => _selectedSection = index);
             if (_scaffoldKey.currentState?.isDrawerOpen == true) {
               Navigator.of(context).pop();
             }
           },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: active
-                    ? _AdminColors.gold.withValues(alpha: 0.35)
+                    ? const Color(0xFFC9985A).withValues(alpha: 0.55)
                     : Colors.transparent,
               ),
             ),
@@ -1570,36 +1632,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
                   width: 3,
-                  height: 18,
-                  margin: const EdgeInsets.only(right: 10),
+                  height: 20,
+                  margin: const EdgeInsets.only(right: 11),
                   decoration: BoxDecoration(
-                    color: active ? _AdminColors.gold : Colors.transparent,
+                    color: active
+                        ? const Color(0xFFE7B66F)
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(4),
                   ),
                 ),
                 Icon(
                   icon,
                   size: 19,
-                  color: active ? _AdminColors.gold : const Color(0xFFA8998C),
+                  color: active
+                      ? const Color(0xFFF0C27B)
+                      : const Color(0xFFC89B62),
                 ),
-                const SizedBox(width: 11),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     label,
                     style: TextStyle(
-                      color: active ? Colors.white : const Color(0xFFD6CCC2),
+                      color: active ? Colors.white : const Color(0xFFF0E8E0),
                       fontSize: 13.5,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
                 ),
                 if (badgeCount != null && badgeCount > 0)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8.5, vertical: 3),
                     decoration: BoxDecoration(
                       color: badgeColor,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
                       '$badgeCount',
@@ -1642,13 +1708,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildDesktopTopBar() {
     return Container(
-      height: 76,
-      padding: const EdgeInsets.symmetric(horizontal: 28),
-      decoration: const BoxDecoration(
-        color: _AdminColors.surface,
-        border: Border(bottom: BorderSide(color: _AdminColors.border)),
-      ),
+      padding: const EdgeInsets.fromLTRB(28, 22, 28, 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Expanded(
             child: Column(
@@ -1658,18 +1720,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Text(
                   _sectionTitle(),
                   style: const TextStyle(
-                    fontSize: 20,
+                    fontSize: 25,
                     fontWeight: FontWeight.bold,
                     color: _AdminColors.ink,
-                    letterSpacing: -0.2,
+                    letterSpacing: -0.4,
                   ),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   _sectionSubtitle(),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13,
                     color: _AdminColors.inkMuted,
                   ),
                 ),
@@ -1678,24 +1740,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
           const SizedBox(width: 16),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
             decoration: BoxDecoration(
               color: _realtimeConnected
-                  ? const Color(0xFFECFDF5)
+                  ? const Color(0xFFE7F6EC)
                   : const Color(0xFFFFFBEB),
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(24),
               border: Border.all(
                 color: _realtimeConnected
-                    ? const Color(0xFFA7F3D0)
+                    ? const Color(0xFFB5E3C5)
                     : const Color(0xFFFDE68A),
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: _AdminColors.espressoDark.withValues(alpha: 0.04),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 7,
-                  height: 7,
+                  width: 7.5,
+                  height: 7.5,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: _realtimeConnected
@@ -1703,23 +1772,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         : const Color(0xFFD97706),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 7),
                 Text(
                   _realtimeConnected ? 'Live Sync' : 'Syncing...',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: _realtimeConnected
-                        ? const Color(0xFF065F46)
+                        ? const Color(0xFF157347)
                         : const Color(0xFF92400E),
                   ),
                 ),
+                if (_realtimeConnected) ...[
+                  const SizedBox(width: 5),
+                  const Icon(
+                    Icons.sensors_rounded,
+                    size: 14,
+                    color: Color(0xFF157347),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 10),
           OutlinedButton.icon(
             onPressed: _loadingData ? null : () => _loadDashboardData(),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: _AdminColors.surface,
+              foregroundColor: _AdminColors.ink,
+              side: const BorderSide(color: _AdminColors.borderStrong),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+              ),
+            ),
             icon: _loadingData
                 ? const SizedBox(
                     width: 15,
@@ -1794,7 +1881,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       onRefresh: () => _loadDashboardData(),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.all(isDesktop ? 28 : 16),
+        padding: EdgeInsets.fromLTRB(
+          isDesktop ? 28 : 16,
+          isDesktop ? 18 : 16,
+          isDesktop ? 28 : 16,
+          28,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1876,12 +1968,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: _AdminColors.surface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: _AdminColors.border),
         boxShadow: [
           BoxShadow(
-            color: _AdminColors.espressoDark.withValues(alpha: 0.045),
-            blurRadius: 16,
+            color: _AdminColors.espressoDark.withValues(alpha: 0.05),
+            blurRadius: 18,
             offset: const Offset(0, 6),
           ),
         ],
@@ -2182,27 +2274,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildPasskeyTokenBadge(String hint, {bool isActive = false}) {
-    final bg = isActive ? const Color(0xFFECFDF5) : _AdminColors.surfaceWarm;
-    final border = isActive ? const Color(0xFF86EFAC) : _AdminColors.borderStrong;
-    final fg = isActive ? const Color(0xFF166534) : _AdminColors.ink;
+    final bg = isActive ? const Color(0xFFE6F6EC) : const Color(0xFFF6F1E9);
+    final border = isActive ? const Color(0xFFB5E3C5) : _AdminColors.border;
+    final fg = isActive ? const Color(0xFF156E3E) : _AdminColors.ink;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.key_rounded, size: 13, color: fg),
-          const SizedBox(width: 5),
+          Icon(Icons.key_rounded, size: 13.5, color: fg),
+          const SizedBox(width: 6),
           Text(
             hint,
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              letterSpacing: 0.4,
+              letterSpacing: 0.45,
               color: fg,
             ),
           ),
@@ -2531,9 +2623,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             spacing: 12,
             runSpacing: 12,
             children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
                 children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: _AdminColors.champagne,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: _AdminColors.gold.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.vpn_key_rounded,
+                      size: 16,
+                      color: _AdminColors.bronze,
+                    ),
+                  ),
                   const Text(
                     'Issued Passkeys (Hashed in Database)',
                     style: TextStyle(
@@ -2542,7 +2652,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       color: _AdminColors.ink,
                     ),
                   ),
-                  const SizedBox(width: 10),
                   _buildSectionCountBadge(filtered.length, 'passkey'),
                 ],
               ),
@@ -2552,8 +2661,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   initialValue: _passkeyStatusFilter,
                   isExpanded: true,
                   isDense: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Passkey Status'),
+                  decoration: const InputDecoration(
+                    labelText: 'Passkey Status',
+                    fillColor: _AdminColors.surface,
+                  ),
                   items: const [
                     DropdownMenuItem(value: 'All', child: Text('All')),
                     DropdownMenuItem(value: 'Active', child: Text('Active')),
@@ -2584,130 +2695,136 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildPasskeysDesktopTable(List<IssuedPasskeyRecord> passkeys) {
-    return _buildResponsiveDataTable(
-      controller: _passkeysHorizontalCtrl,
-      child: DataTable(
-        columnSpacing: 14,
-        horizontalMargin: 18,
-        headingRowHeight: 46,
-        dividerThickness: 0.8,
-        headingRowColor: WidgetStateProperty.all(_AdminColors.surfaceWarm),
-        dataRowMinHeight: 58,
-        dataRowMaxHeight: 112,
-        columns: const [
-          DataColumn(label: Text('PASSKEY HINT', style: _thStyle)),
-          DataColumn(label: Text('CUSTOMER EMAIL', style: _thStyle)),
-          DataColumn(label: Text('AUTHORIZED MINERALS', style: _thStyle)),
-          DataColumn(label: Text('STATUS', style: _thStyle)),
-          DataColumn(label: Text('ISSUED AT', style: _thStyle)),
-          DataColumn(label: Text('EXPIRES AT', style: _thStyle)),
-          DataColumn(label: Text('USES', style: _thStyle)),
-          DataColumn(label: Text('ACTION', style: _thStyle)),
-        ],
-        rows: passkeys.map((pk) {
-          return DataRow(
-            cells: [
-              DataCell(
-                _buildPasskeyTokenBadge(
-                  pk.passkeyHint,
-                  isActive: pk.isEffectiveActive,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: _buildResponsiveDataTable(
+        controller: _passkeysHorizontalCtrl,
+        child: DataTable(
+          columnSpacing: 14,
+          horizontalMargin: 20,
+          headingRowHeight: 46,
+          dividerThickness: 0.8,
+          headingRowColor: WidgetStateProperty.all(const Color(0xFFF7F3EC)),
+          dataRowMinHeight: 66,
+          dataRowMaxHeight: 112,
+          columns: const [
+            DataColumn(label: Text('PASSKEY HINT', style: _thStyle)),
+            DataColumn(label: Text('CUSTOMER EMAIL', style: _thStyle)),
+            DataColumn(label: Text('AUTHORIZED MINERALS', style: _thStyle)),
+            DataColumn(label: Text('STATUS', style: _thStyle)),
+            DataColumn(label: Text('ISSUED AT', style: _thStyle)),
+            DataColumn(label: Text('EXPIRES AT', style: _thStyle)),
+            DataColumn(label: Text('USES', style: _thStyle)),
+            DataColumn(label: Text('ACTION', style: _thStyle)),
+          ],
+          rows: passkeys.map((pk) {
+            return DataRow(
+              cells: [
+                DataCell(
+                  _buildPasskeyTokenBadge(
+                    pk.passkeyHint,
+                    isActive: pk.isEffectiveActive,
+                  ),
                 ),
-              ),
-              DataCell(
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 165),
-                  child: Tooltip(
-                    message: pk.customerEmail,
+                DataCell(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 165),
+                    child: Tooltip(
+                      message: pk.customerEmail,
+                      child: Text(
+                        pk.customerEmail,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: _AdminColors.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                DataCell(
+                  SizedBox(
+                    width: 185,
+                    child: _buildMineralChips(pk.mineralKeys, maxCompact: 3),
+                  ),
+                ),
+                DataCell(_buildStatusPill(pk.effectiveStatus)),
+                DataCell(
+                  Text(
+                    _formatDateTime(pk.issuedAt),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: _AdminColors.inkMuted,
+                    ),
+                  ),
+                ),
+                DataCell(
+                  Text(
+                    _formatDateTime(pk.expiresAt),
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: _AdminColors.inkMuted,
+                    ),
+                  ),
+                ),
+                DataCell(
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF6F1E9),
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: _AdminColors.border),
+                    ),
                     child: Text(
-                      pk.customerEmail,
-                      overflow: TextOverflow.ellipsis,
+                      '${pk.useCount}',
                       style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                         color: _AdminColors.ink,
                       ),
                     ),
                   ),
                 ),
-              ),
-              DataCell(
-                SizedBox(
-                  width: 185,
-                  child: _buildMineralChips(pk.mineralKeys, maxCompact: 3),
-                ),
-              ),
-              DataCell(_buildStatusPill(pk.effectiveStatus)),
-              DataCell(
-                Text(
-                  _formatDateTime(pk.issuedAt),
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: _AdminColors.inkMuted,
-                  ),
-                ),
-              ),
-              DataCell(
-                Text(
-                  _formatDateTime(pk.expiresAt),
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: _AdminColors.inkMuted,
-                  ),
-                ),
-              ),
-              DataCell(
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: _AdminColors.surfaceWarm,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: _AdminColors.border),
-                  ),
-                  child: Text(
-                    '${pk.useCount}',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: _AdminColors.ink,
-                    ),
-                  ),
-                ),
-              ),
-              DataCell(
-                pk.isEffectiveActive
-                    ? TextButton.icon(
-                        style: TextButton.styleFrom(
-                          backgroundColor: const Color(0xFFFEF2F2),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                            side: const BorderSide(color: Color(0xFFFECACA)),
+                DataCell(
+                  pk.isEffectiveActive
+                      ? TextButton.icon(
+                          style: TextButton.styleFrom(
+                            backgroundColor: const Color(0xFFFDECEC),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 7),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                              side: const BorderSide(color: Color(0xFFF5BDBD)),
+                            ),
+                          ),
+                          onPressed: () => _revokeSinglePasskey(pk),
+                          icon: const Icon(Icons.block,
+                              size: 14, color: Color(0xFFB91C1C)),
+                          label: const Text(
+                            'Revoke',
+                            style: TextStyle(
+                              color: Color(0xFFB91C1C),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        )
+                      : const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 14),
+                          child: Text(
+                            '—',
+                            style: TextStyle(color: _AdminColors.inkSubtle),
                           ),
                         ),
-                        onPressed: () => _revokeSinglePasskey(pk),
-                        icon: const Icon(Icons.block,
-                            size: 14, color: Color(0xFFB91C1C)),
-                        label: const Text(
-                          'Revoke',
-                          style: TextStyle(
-                            color: Color(0xFFB91C1C),
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      )
-                    : const Text(
-                        '—',
-                        style: TextStyle(color: _AdminColors.inkSubtle),
-                      ),
-              ),
-            ],
-          );
-        }).toList(),
+                ),
+              ],
+            );
+          }).toList(),
+        ),
       ),
     );
   }
@@ -3004,18 +3121,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       children: [
         ...visibleKeys.map(
           (k) => Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFF3ECE0),
-              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xFFF4EAD9),
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
-                color: const Color(0xFFC59965).withValues(alpha: 0.6),
+                color: const Color(0xFFCFA772).withValues(alpha: 0.55),
               ),
             ),
             child: Text(
               _mineralDisplay(k),
               style: const TextStyle(
-                fontSize: 11,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w600,
                 color: Color(0xFF4A2E1B),
               ),
@@ -3200,9 +3317,6 @@ class _AdminColors {
   static const Color borderStrong = Color(0xFFD6C9B8);
 
   static const Color espressoDark = Color(0xFF1A1411);
-  static const Color espressoMid = Color(0xFF261D18);
-  static const Color espressoCard = Color(0xFF2E231D);
-  static const Color espressoBorder = Color(0xFF3E3028);
 
   static const Color bronze = AppColors.solidBrown; // #7F4D2C
   static const Color bronzeDeep = Color(0xFF5D361D);
@@ -3230,4 +3344,119 @@ class _StatCardData {
     required this.color,
     required this.bgColor,
   });
+}
+
+class _SidebarAtmospherePainter extends CustomPainter {
+  const _SidebarAtmospherePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final glowPaint = Paint()
+      ..shader = RadialGradient(
+        center: const Alignment(0.10, 0.25),
+        radius: 0.85,
+        colors: [
+          const Color(0xFFB87B42).withValues(alpha: 0.22),
+          const Color(0xFF5D371B).withValues(alpha: 0.08),
+          Colors.transparent,
+        ],
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
+    canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), glowPaint);
+
+    // Distant warm desert ridge silhouette
+    final farRidge = Path()
+      ..moveTo(0, size.height * 0.60)
+      ..lineTo(size.width * 0.34, size.height * 0.54)
+      ..lineTo(size.width * 0.62, size.height * 0.58)
+      ..lineTo(size.width, size.height * 0.52)
+      ..lineTo(size.width, size.height * 0.82)
+      ..lineTo(0, size.height * 0.82)
+      ..close();
+    canvas.drawPath(
+      farRidge,
+      Paint()..color = const Color(0xFF472C1A).withValues(alpha: 0.42),
+    );
+
+    // Sunlit left slope of primary dune peak
+    final sunlitSlope = Path()
+      ..moveTo(0, size.height * 0.66)
+      ..lineTo(size.width * 0.52, size.height * 0.525)
+      ..lineTo(size.width * 0.48, size.height * 0.72)
+      ..lineTo(0, size.height * 0.74)
+      ..close();
+    canvas.drawPath(
+      sunlitSlope,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF8C5A31).withValues(alpha: 0.45),
+            const Color(0xFF382112).withValues(alpha: 0.22),
+          ],
+        ).createShader(Rect.fromLTWH(0, size.height * 0.52, size.width * 0.55, size.height * 0.24)),
+    );
+
+    // Shadowed right slope of primary dune peak
+    final shadowSlope = Path()
+      ..moveTo(size.width * 0.52, size.height * 0.525)
+      ..lineTo(size.width, size.height * 0.65)
+      ..lineTo(size.width, size.height * 0.78)
+      ..lineTo(size.width * 0.45, size.height * 0.75)
+      ..close();
+    canvas.drawPath(
+      shadowSlope,
+      Paint()..color = const Color(0xFF1B1009).withValues(alpha: 0.60),
+    );
+
+    // Subtle bottom fade behind the Live Updates card & Sign Out button
+    final bottomFade = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          const Color(0xFF150B06).withValues(alpha: 0.85),
+        ],
+      ).createShader(
+          Rect.fromLTWH(0, size.height * 0.66, size.width, size.height * 0.34));
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height * 0.66, size.width, size.height * 0.34),
+      bottomFade,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _CanvasWatermarkPainter extends CustomPainter {
+  const _CanvasWatermarkPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final crystal = Path()
+      ..moveTo(size.width * 0.64, 0)
+      ..lineTo(size.width * 0.73, size.height * 0.14)
+      ..lineTo(size.width * 0.86, size.height * 0.09)
+      ..lineTo(size.width * 0.82, 0)
+      ..close();
+    canvas.drawPath(
+      crystal,
+      Paint()..color = const Color(0xFFD6C5AE).withValues(alpha: 0.16),
+    );
+
+    final facet = Path()
+      ..moveTo(size.width * 0.73, size.height * 0.14)
+      ..lineTo(size.width * 0.86, size.height * 0.09)
+      ..lineTo(size.width * 0.81, size.height * 0.19)
+      ..close();
+    canvas.drawPath(
+      facet,
+      Paint()..color = const Color(0xFFC2AE93).withValues(alpha: 0.12),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
