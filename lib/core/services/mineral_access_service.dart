@@ -596,7 +596,7 @@ class MineralAccessService {
       final locReqRows = await _client
           .from('mineral_location_access_requests')
           .select(
-            'id, user_id, user_name, user_email, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+            'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
           )
           .order('requested_at', ascending: false);
       locationRequests = locReqRows
@@ -834,15 +834,27 @@ class MineralAccessService {
 
   Future<CustomerAuthResult> signUpCustomer({
     required String fullName,
+    required String mobileNumber,
     required String email,
     required String password,
   }) async {
     final cleanName = fullName.trim();
+    final cleanMobile = mobileNumber.trim();
+    final mobileDigits = cleanMobile.replaceAll(RegExp(r'\D'), '');
     final cleanEmail = email.trim();
     if (cleanName.length < 2) {
       return const CustomerAuthResult(
         success: false,
         message: 'Full name must be at least 2 characters.',
+      );
+    }
+    if (cleanMobile.isEmpty ||
+        !RegExp(r'^\+?[0-9\s\-()]{8,20}$').hasMatch(cleanMobile) ||
+        mobileDigits.length < 8 ||
+        mobileDigits.length > 15) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Please enter a valid mobile number (8–15 digits).',
       );
     }
     if (cleanEmail.isEmpty || !emailRegex.hasMatch(cleanEmail)) {
@@ -861,7 +873,10 @@ class MineralAccessService {
       final res = await _client.auth.signUp(
         email: cleanEmail,
         password: password,
-        data: {'full_name': cleanName},
+        data: {
+          'full_name': cleanName,
+          'mobile_number': cleanMobile,
+        },
       );
       if (res.session == null) {
         return const CustomerAuthResult(
@@ -991,7 +1006,7 @@ class MineralAccessService {
     final rows = await _client
         .from('mineral_location_access_requests')
         .select(
-          'id, user_id, user_name, user_email, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+          'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
         )
         .eq('user_id', user.id)
         .order('requested_at', ascending: false);
@@ -1413,6 +1428,7 @@ class LocationAccessRequestRecord {
   final String userId;
   final String userName;
   final String userEmail;
+  final String mobileNumber;
   final String mineralKey;
   final String locationKey;
   final String locationName;
@@ -1429,6 +1445,7 @@ class LocationAccessRequestRecord {
     required this.userId,
     required this.userName,
     required this.userEmail,
+    this.mobileNumber = '',
     required this.mineralKey,
     required this.locationKey,
     required this.locationName,
@@ -1447,6 +1464,7 @@ class LocationAccessRequestRecord {
       userId: json['user_id']?.toString() ?? '',
       userName: json['user_name']?.toString() ?? '',
       userEmail: json['user_email']?.toString() ?? '',
+      mobileNumber: json['mobile_number']?.toString() ?? '',
       mineralKey: json['mineral_key']?.toString() ?? '',
       locationKey: json['location_key']?.toString() ?? '',
       locationName: json['location_name']?.toString() ?? '',

@@ -86,6 +86,7 @@ class _CustomerAuthInlineCard extends StatefulWidget {
 class _CustomerAuthInlineCardState extends State<_CustomerAuthInlineCard> {
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
+  final _mobileCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
@@ -98,6 +99,7 @@ class _CustomerAuthInlineCardState extends State<_CustomerAuthInlineCard> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _mobileCtrl.dispose();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     super.dispose();
@@ -115,6 +117,7 @@ class _CustomerAuthInlineCardState extends State<_CustomerAuthInlineCard> {
     final res = _isSignUp
         ? await service.signUpCustomer(
             fullName: _nameCtrl.text,
+            mobileNumber: _mobileCtrl.text,
             email: _emailCtrl.text,
             password: _passwordCtrl.text,
           )
@@ -215,6 +218,35 @@ class _CustomerAuthInlineCardState extends State<_CustomerAuthInlineCard> {
                   if (!_isSignUp) return null;
                   if ((v ?? '').trim().length < 2) {
                     return 'Full name is required (min 2 characters).';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+              TextFormField(
+                controller: _mobileCtrl,
+                keyboardType: TextInputType.phone,
+                autofillHints: const [AutofillHints.telephoneNumber],
+                decoration: InputDecoration(
+                  labelText: 'Mobile Number',
+                  hintText: '+966 5X XXX XXXX',
+                  prefixIcon: const Icon(Icons.phone_outlined, size: 18),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                validator: (v) {
+                  if (!_isSignUp) return null;
+                  final raw = (v ?? '').trim();
+                  if (raw.isEmpty) {
+                    return 'Mobile number is required.';
+                  }
+                  final digitsOnly = raw.replaceAll(RegExp(r'\D'), '');
+                  if (!RegExp(r'^\+?[0-9\s\-()]{8,20}$').hasMatch(raw) ||
+                      digitsOnly.length < 8 ||
+                      digitsOnly.length > 15) {
+                    return 'Enter a valid mobile number (8–15 digits).';
                   }
                   return null;
                 },

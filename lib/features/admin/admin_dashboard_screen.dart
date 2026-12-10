@@ -1643,6 +1643,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 _kvLine('User ID', req.userId),
                 if (req.userEmail.isNotEmpty)
                   _kvLine('Customer Email', req.userEmail),
+                if (req.mobileNumber.isNotEmpty)
+                  _kvLine('Mobile Number', req.mobileNumber),
                 _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
                 _kvLine('Requested Location', req.locationName),
                 _kvLine(
@@ -2047,6 +2049,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           color: _AdminColors.ink,
                         ),
                       ),
+                      if (req.mobileNumber.isNotEmpty)
+                        Text(
+                          req.mobileNumber,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: _AdminColors.inkMuted,
+                          ),
+                        ),
                       const SizedBox(height: 2),
                       Tooltip(
                         message: req.userId,

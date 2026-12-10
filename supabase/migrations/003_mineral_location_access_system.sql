@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS public.mineral_location_access_requests (
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   user_name text NOT NULL CHECK (length(trim(user_name)) >= 2),
   user_email text NOT NULL,
+  mobile_number text NULL,
   mineral_key text NOT NULL REFERENCES public.minerals(mineral_key) ON DELETE RESTRICT,
   location_key text NOT NULL REFERENCES public.restricted_mineral_locations(location_key) ON DELETE RESTRICT,
   location_name text NOT NULL DEFAULT '',
@@ -199,6 +200,7 @@ DECLARE
   v_uid uuid := auth.uid();
   v_email text;
   v_meta_name text;
+  v_meta_mobile text;
   v_clean_name text;
   v_loc public.restricted_mineral_locations%ROWTYPE;
   v_existing public.mineral_location_access_requests%ROWTYPE;
@@ -212,8 +214,10 @@ BEGIN
     );
   END IF;
 
-  SELECT u.email, coalesce(u.raw_user_meta_data->>'full_name', '')
-  INTO v_email, v_meta_name
+  SELECT u.email,
+         coalesce(u.raw_user_meta_data->>'full_name', ''),
+         nullif(trim(coalesce(u.raw_user_meta_data->>'mobile_number', '')), '')
+  INTO v_email, v_meta_name, v_meta_mobile
   FROM auth.users u
   WHERE u.id = v_uid;
 
@@ -280,6 +284,7 @@ BEGIN
     user_id,
     user_name,
     user_email,
+    mobile_number,
     mineral_key,
     location_key,
     location_name,
@@ -291,6 +296,7 @@ BEGIN
     v_uid,
     v_clean_name,
     coalesce(v_email, ''),
+    v_meta_mobile,
     v_loc.mineral_key,
     v_loc.location_key,
     v_loc.location_name,
