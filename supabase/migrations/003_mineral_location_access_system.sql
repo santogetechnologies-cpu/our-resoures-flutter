@@ -531,11 +531,17 @@ GRANT EXECUTE ON FUNCTION public.admin_review_location_access_request(uuid, text
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
+  if NOT EXISTS (
     SELECT 1 FROM pg_publication_tables
     WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'mineral_location_access_requests'
   ) THEN
     ALTER PUBLICATION supabase_realtime ADD TABLE public.mineral_location_access_requests;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'mineral_location_access_logs'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.mineral_location_access_logs;
   END IF;
 END $$;
 

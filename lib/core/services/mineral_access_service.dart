@@ -643,8 +643,14 @@ class MineralAccessService {
     );
   }
 
-  RealtimeChannel subscribeToAdminUpdates(VoidCallback onChanged) {
-    final channel = _client.channel('admin-location-access-live');
+  int _realtimeChannelSeq = 0;
+
+  RealtimeChannel subscribeToAdminUpdates(
+    VoidCallback onChanged, {
+    void Function(bool connected)? onStatusChange,
+  }) {
+    final seq = ++_realtimeChannelSeq;
+    final channel = _client.channel('admin-location-access-live-$seq');
     channel
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -658,13 +664,28 @@ class MineralAccessService {
           table: 'mineral_location_access_logs',
           callback: (_) => onChanged(),
         )
-        .subscribe();
+        .subscribe((status, error) {
+      if (status == RealtimeSubscribeStatus.subscribed) {
+        onStatusChange?.call(true);
+      } else if (status == RealtimeSubscribeStatus.channelError ||
+          status == RealtimeSubscribeStatus.timedOut ||
+          status == RealtimeSubscribeStatus.closed) {
+        onStatusChange?.call(false);
+        if (error != null) {
+          debugPrint('Admin realtime warning: $error');
+        }
+      }
+    });
     return channel;
   }
 
   Future<void> unsubscribeChannel(RealtimeChannel? channel) async {
     if (channel != null) {
-      await _client.removeChannel(channel);
+      try {
+        await _client.removeChannel(channel);
+      } catch (e) {
+        debugPrint('unsubscribeChannel warning: $e');
+      }
     }
   }
 
@@ -984,7 +1005,8 @@ class MineralAccessService {
   RealtimeChannel? subscribeToMyLocationRequests(VoidCallback onChanged) {
     final user = _client.auth.currentUser;
     if (user == null) return null;
-    final channel = _client.channel('my-location-requests-${user.id}');
+    final seq = ++_realtimeChannelSeq;
+    final channel = _client.channel('my-location-requests-${user.id}-$seq');
     channel
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
@@ -997,7 +1019,11 @@ class MineralAccessService {
           ),
           callback: (_) => onChanged(),
         )
-        .subscribe();
+        .subscribe((status, error) {
+      if (error != null) {
+        debugPrint('Customer realtime warning: $error');
+      }
+    });
     return channel;
   }
 

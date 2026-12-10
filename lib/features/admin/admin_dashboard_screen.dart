@@ -56,7 +56,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void initState() {
     super.initState();
     _initAdminAuth();
-    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((_) {
+    _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.initialSession) return;
       if (mounted && !_signingIn) {
         _verifyAdminAccess();
       }
@@ -111,12 +112,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   void _ensureRealtimeSubscribed() {
     if (_realtimeChannel != null) return;
-    _realtimeChannel = _service.subscribeToAdminUpdates(() {
-      if (mounted && _isAuthorizedAdmin) {
-        _loadDashboardData(silent: true);
-      }
-    });
-    setState(() => _realtimeConnected = true);
+    _realtimeChannel = _service.subscribeToAdminUpdates(
+      () {
+        if (mounted && _isAuthorizedAdmin) {
+          _loadDashboardData(silent: true);
+        }
+      },
+      onStatusChange: (connected) {
+        if (mounted && _realtimeConnected != connected) {
+          setState(() => _realtimeConnected = connected);
+        }
+      },
+    );
   }
 
   Future<void> _loadDashboardData({bool silent = false}) async {

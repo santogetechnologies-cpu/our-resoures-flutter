@@ -404,6 +404,7 @@ class _MineralLocationPopupDialogState
   LocationAccessCoordinateResult? _accessResult;
   bool _loading = true;
   RealtimeChannel? _realtimeChannel;
+  String? _subscribedUserId;
   StreamSubscription<AuthState>? _authSub;
 
   @override
@@ -411,7 +412,8 @@ class _MineralLocationPopupDialogState
     super.initState();
     _loadStatus();
     _subscribeRealtime();
-    _authSub = _service.onAuthStateChanged.listen((_) {
+    _authSub = _service.onAuthStateChanged.listen((state) {
+      if (state.event == AuthChangeEvent.initialSession) return;
       if (mounted) {
         _subscribeRealtime();
         _loadStatus();
@@ -427,6 +429,12 @@ class _MineralLocationPopupDialogState
   }
 
   void _subscribeRealtime() {
+    final uid = _service.currentUser?.id;
+    if (uid == _subscribedUserId &&
+        (uid == null || _realtimeChannel != null)) {
+      return;
+    }
+    _subscribedUserId = uid;
     _service.unsubscribeChannel(_realtimeChannel);
     _realtimeChannel = _service.subscribeToMyLocationRequests(() {
       if (mounted) {
@@ -1356,6 +1364,7 @@ class _MyLocationAccessRequestsDialogState
   bool _loading = true;
   String? _error;
   RealtimeChannel? _realtimeChannel;
+  String? _subscribedUserId;
   StreamSubscription<AuthState>? _authSub;
 
   @override
@@ -1363,7 +1372,8 @@ class _MyLocationAccessRequestsDialogState
     super.initState();
     _loadRequests();
     _subscribeRealtime();
-    _authSub = _service.onAuthStateChanged.listen((_) {
+    _authSub = _service.onAuthStateChanged.listen((state) {
+      if (state.event == AuthChangeEvent.initialSession) return;
       if (mounted) {
         _subscribeRealtime();
         _loadRequests();
@@ -1379,6 +1389,12 @@ class _MyLocationAccessRequestsDialogState
   }
 
   void _subscribeRealtime() {
+    final uid = _service.currentUser?.id;
+    if (uid == _subscribedUserId &&
+        (uid == null || _realtimeChannel != null)) {
+      return;
+    }
+    _subscribedUserId = uid;
     _service.unsubscribeChannel(_realtimeChannel);
     _realtimeChannel = _service.subscribeToMyLocationRequests(() {
       if (mounted) {
