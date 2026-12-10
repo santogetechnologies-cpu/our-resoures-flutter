@@ -31,7 +31,10 @@ jobs:
         run: flutter pub get
 
       - name: Build Flutter Web
-        run: flutter build web --release --base-href "/"
+        run: |
+          flutter build web --release --base-href "/"
+          mkdir -p build/web/admin
+          cp build/web/index.html build/web/admin/index.html
 
       - name: Deploy to Vercel
         if: ${{ env.VERCEL_TOKEN != '' }}

@@ -98,8 +98,18 @@ class OurResourcesApp extends StatelessWidget {
         final parsed = Uri.tryParse(rawName);
         final normalizedPath =
             (parsed?.path ?? rawName).replaceAll(RegExp(r'/+$'), '');
+        final isQueryAdmin = parsed?.queryParameters['page'] == 'admin' ||
+            parsed?.queryParameters.containsKey('admin') == true;
+        final rawFragment = parsed?.fragment.isNotEmpty == true
+            ? parsed!.fragment
+            : Uri.base.fragment;
+        final normalizedFragment =
+            rawFragment.replaceAll(RegExp(r'/+$'), '');
 
-        if (normalizedPath == '/admin') {
+        if (normalizedPath == '/admin' ||
+            isQueryAdmin ||
+            normalizedFragment == '/admin' ||
+            normalizedFragment == 'admin') {
           return MaterialPageRoute(
             settings: const RouteSettings(name: '/admin'),
             builder: (_) => const AdminDashboardScreen(),

@@ -23,4 +23,8 @@ flutter pub get
 echo "Compiling Flutter Web release..."
 flutter build web --release --base-href "/"
 
+echo "Creating static SPA entry for /admin route..."
+mkdir -p build/web/admin
+cp build/web/index.html build/web/admin/index.html
+
 echo "=== Build finished successfully! ==="
