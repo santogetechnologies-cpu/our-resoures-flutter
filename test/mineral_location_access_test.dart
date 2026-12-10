@@ -1,0 +1,223 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_app/core/services/mineral_access_service.dart';
+import 'package:flutter_app/features/materials/mineral_location_dialogs.dart';
+
+void main() {
+  group('11 Minerals Asset Generalized Coordinates & Redaction', () {
+    test(
+      'All 11 Minerals rows have isExactHidden=true & locationKey, while 30 unrestricted minerals remain untouched',
+      () {
+        final jsonFile = File('assets/data/materials.json');
+        expect(jsonFile.existsSync(), isTrue);
+
+        final List<dynamic> rows =
+            jsonDecode(jsonFile.readAsStringSync()) as List<dynamic>;
+        expect(rows.length, 4608);
+
+        const restrictedSet = MineralAccessService.defaultRestrictedMinerals;
+        expect(restrictedSet.length, 11);
+
+        int restrictedCount = 0;
+        int unrestrictedCount = 0;
+        final seenKeys = <String>{};
+
+        for (final item in rows.cast<Map<String, dynamic>>()) {
+          final nameEn = item['nameEn']?.toString() ?? '';
+          if (restrictedSet.contains(nameEn)) {
+            restrictedCount++;
+            expect(item['isExactHidden'], isTrue,
+                reason: 'Expected isExactHidden=true for $nameEn');
+            final locationKey = item['locationKey']?.toString() ?? '';
+            expect(locationKey.isNotEmpty, isTrue,
+                reason: 'Expected non-empty locationKey for $nameEn');
+            expect(seenKeys.add(locationKey), isTrue,
+                reason: 'Duplicate locationKey $locationKey');
+            expect(item['lat'], isA<num>());
+            expect(item['lon'], isA<num>());
+          } else {
+            unrestrictedCount++;
+            expect(item.containsKey('isExactHidden'), isFalse,
+                reason: 'Unrestricted mineral $nameEn must stay untouched');
+          }
+        }
+
+        expect(restrictedCount, 2357);
+        expect(unrestrictedCount, 2251);
+      },
+    );
+
+    test(
+      'Generalized coordinates in materials.json differ from seeded exact coordinates in migration 003',
+      () {
+        final sqlFile = File(
+            'supabase/migrations/003_mineral_location_access_system.sql');
+        expect(sqlFile.existsSync(), isTrue);
+
+        final sql = sqlFile.readAsStringSync();
+        final sectionIdx =
+            sql.indexOf('INSERT INTO public.restricted_mineral_exact_coordinates');
+        expect(sectionIdx, isNonNegative);
+        final match = RegExp(
+          r"\('([^']+)',\s*([0-9.-]+),\s*([0-9.-]+)\)",
+        ).firstMatch(sql.substring(sectionIdx));
+        expect(match, isNotNull,
+            reason: 'Expected seeded coordinate tuples in 003 SQL');
+
+        final seededKey = match!.group(1)!;
+        final exactLat = double.parse(match.group(2)!);
+        final exactLon = double.parse(match.group(3)!);
+
+        final rows = jsonDecode(
+            File('assets/data/materials.json').readAsStringSync())
+            as List<dynamic>;
+        final matchingAssetRow = rows.cast<Map<String, dynamic>>().firstWhere(
+              (r) => r['locationKey'] == seededKey,
+            );
+        final approxLat = (matchingAssetRow['lat'] as num).toDouble();
+        final approxLon = (matchingAssetRow['lon'] as num).toDouble();
+
+        final dist =
+            (exactLat - approxLat).abs() + (exactLon - approxLon).abs();
+        expect(dist, greaterThan(0.05),
+            reason:
+                'Public asset coords must be meaningfully coarsened vs exact DB coords');
+      },
+    );
+  });
+
+  group('Location Access Models & Snapshot Metrics', () {
+    test('LocationAccessRequestRecord.fromJson parses full payload safely', () {
+      final record = LocationAccessRequestRecord.fromJson({
+        'id': 'req-1234',
+        'user_id': 'user-9999',
+        'user_name': 'Faisal Al-Harbi',
+        'user_email': 'faisal@example.com',
+        'mineral_key': 'Gold',
+        'location_key': 'Gold|Riyadh|Ad Dawadimi|0',
+        'location_name': 'Ad Dawadimi',
+        'region': 'Riyadh',
+        'request_notes': 'Geological exploration verification',
+        'status': 'Pending',
+        'admin_response': null,
+        'requested_at': '2026-12-10T08:30:00Z',
+        'reviewed_at': null,
+        'reviewed_by': null,
+      });
+
+      expect(record.id, 'req-1234');
+      expect(record.userName, 'Faisal Al-Harbi');
+      expect(record.mineralKey, 'Gold');
+      expect(record.locationKey, 'Gold|Riyadh|Ad Dawadimi|0');
+      expect(record.status, 'Pending');
+      expect(record.reviewedAt, isNull);
+    });
+
+    test('LocationAccessLogRecord.fromJson parses audit event fields', () {
+      final log = LocationAccessLogRecord.fromJson({
+        'id': 'log-1',
+        'request_id': 'req-1234',
+        'user_id': 'user-9999',
+        'user_name': 'Faisal Al-Harbi',
+        'user_email': 'faisal@example.com',
+        'mineral_key': 'Copper',
+        'location_key': 'Copper|Makkah|Mahd Ad Dhahab|1',
+        'action': 'Approved',
+        'created_at': '2026-12-10T09:00:00Z',
+      });
+
+      expect(log.action, 'Approved');
+      expect(log.mineralKey, 'Copper');
+      expect(log.userName, 'Faisal Al-Harbi');
+    });
+
+    test('AdminDashboardSnapshot computes pendingLocationRequests accurately',
+        () {
+      final snapshot = AdminDashboardSnapshot(
+        minerals: const [],
+        requests: const [],
+        passkeys: const [],
+        locationRequests: [
+          LocationAccessRequestRecord(
+            id: '1',
+            userId: 'u1',
+            userName: 'A',
+            userEmail: 'a@test.com',
+            mineralKey: 'Gold',
+            locationKey: 'k1',
+            locationName: 'Loc 1',
+            region: 'R1',
+            status: 'Pending',
+            requestedAt: DateTime.utc(2026, 12, 10),
+          ),
+          LocationAccessRequestRecord(
+            id: '2',
+            userId: 'u2',
+            userName: 'B',
+            userEmail: 'b@test.com',
+            mineralKey: 'Zinc',
+            locationKey: 'k2',
+            locationName: 'Loc 2',
+            region: 'R2',
+            status: 'Approved',
+            requestedAt: DateTime.utc(2026, 12, 10),
+          ),
+          LocationAccessRequestRecord(
+            id: '3',
+            userId: 'u3',
+            userName: 'C',
+            userEmail: 'c@test.com',
+            mineralKey: 'Copper',
+            locationKey: 'k3',
+            locationName: 'Loc 3',
+            region: 'R3',
+            status: 'Revoked',
+            requestedAt: DateTime.utc(2026, 12, 10),
+          ),
+        ],
+      );
+
+      expect(snapshot.pendingLocationRequests, 1);
+    });
+  });
+
+  group('Status Pill UI Specification', () {
+    testWidgets(
+      'buildLocationStatusPill renders Pending, Approved, Rejected, Revoked with correct colors',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  buildLocationStatusPill('Pending'),
+                  buildLocationStatusPill('Approved'),
+                  buildLocationStatusPill('Rejected'),
+                  buildLocationStatusPill('Revoked'),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Pending'), findsOneWidget);
+        expect(find.text('Approved'), findsOneWidget);
+        expect(find.text('Rejected'), findsOneWidget);
+        expect(find.text('Revoked'), findsOneWidget);
+
+        final pendingText = tester.widget<Text>(find.text('Pending'));
+        final approvedText = tester.widget<Text>(find.text('Approved'));
+        final rejectedText = tester.widget<Text>(find.text('Rejected'));
+        final revokedText = tester.widget<Text>(find.text('Revoked'));
+
+        expect(pendingText.style?.color, const Color(0xFFC2410C)); // Orange
+        expect(approvedText.style?.color, const Color(0xFF15803D)); // Green
+        expect(rejectedText.style?.color, const Color(0xFFB91C1C)); // Red
+        expect(revokedText.style?.color, const Color(0xFF475569)); // Grey
+      },
+    );
+  });
+}

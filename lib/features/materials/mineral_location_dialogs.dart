@@ -1,0 +1,1753 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:intl/intl.dart' as intl;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/services/mineral_access_service.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/map_view_platform.dart';
+
+/// Shared status pill matching exact workflow status colors:
+/// Pending -> Orange, Approved -> Green, Rejected -> Red, Revoked -> Grey
+Widget buildLocationStatusPill(String status, {String? overrideLabel}) {
+  Color fg;
+  Color bg;
+  Color border;
+  String label = overrideLabel ?? status;
+
+  switch (status) {
+    case 'Approved':
+      fg = const Color(0xFF15803D);
+      bg = const Color(0xFFECFDF5);
+      border = const Color(0xFFA7F3D0);
+      break;
+    case 'Pending':
+      fg = const Color(0xFFC2410C);
+      bg = const Color(0xFFFFF7ED);
+      border = const Color(0xFFFDBA74);
+      break;
+    case 'Rejected':
+      fg = const Color(0xFFB91C1C);
+      bg = const Color(0xFFFEF2F2);
+      border = const Color(0xFFFECACA);
+      break;
+    case 'Revoked':
+      fg = const Color(0xFF475569);
+      bg = const Color(0xFFF1F5F9);
+      border = const Color(0xFFCBD5E1);
+      break;
+    default:
+      fg = AppColors.solidBrown;
+      bg = const Color(0xFFF5E9D6);
+      border = const Color(0xFFE0C9A6);
+      label = overrideLabel ?? 'Restricted';
+  }
+
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: border),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: fg),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: TextStyle(
+            color: fg,
+            fontSize: 11.5,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Inline Sign-In / Create Account card for authenticated location access requests.
+class _CustomerAuthInlineCard extends StatefulWidget {
+  final VoidCallback onAuthenticated;
+
+  const _CustomerAuthInlineCard({required this.onAuthenticated});
+
+  @override
+  State<_CustomerAuthInlineCard> createState() =>
+      _CustomerAuthInlineCardState();
+}
+
+class _CustomerAuthInlineCardState extends State<_CustomerAuthInlineCard> {
+  final _formKey = GlobalKey<FormState>();
+  final _nameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+
+  bool _isSignUp = false;
+  bool _obscurePassword = true;
+  bool _submitting = false;
+  String? _feedback;
+  bool _isError = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    setState(() {
+      _submitting = true;
+      _feedback = null;
+      _isError = false;
+    });
+
+    final service = MineralAccessService.instance;
+    final res = _isSignUp
+        ? await service.signUpCustomer(
+            fullName: _nameCtrl.text,
+            email: _emailCtrl.text,
+            password: _passwordCtrl.text,
+          )
+        : await service.signInCustomer(
+            email: _emailCtrl.text,
+            password: _passwordCtrl.text,
+          );
+
+    if (!mounted) return;
+    setState(() {
+      _submitting = false;
+      _isError = !res.success;
+      _feedback = res.message;
+    });
+
+    if (res.success && !res.requiresEmailConfirmation) {
+      TextInput.finishAutofillContext();
+      widget.onAuthenticated();
+    } else if (res.success && res.requiresEmailConfirmation) {
+      TextInput.finishAutofillContext();
+      setState(() => _isSignUp = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE0D5C3)),
+      ),
+      child: AutofillGroup(
+        child: Form(
+          key: _formKey,
+          child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.verified_user_outlined,
+                    size: 18, color: AppColors.solidBrown),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _isSignUp
+                        ? 'Create Account to Request Exact Coordinates'
+                        : 'Sign In to Request & Track Exact Coordinates',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2D241C),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Sign In')),
+                    selected: !_isSignUp,
+                    onSelected: (_) => setState(() {
+                      _isSignUp = false;
+                      _feedback = null;
+                    }),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Create Account')),
+                    selected: _isSignUp,
+                    onSelected: (_) => setState(() {
+                      _isSignUp = true;
+                      _feedback = null;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (_isSignUp) ...[
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: 'Full Name',
+                  prefixIcon: const Icon(Icons.person_outline, size: 18),
+                  isDense: true,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                validator: (v) {
+                  if (!_isSignUp) return null;
+                  if ((v ?? '').trim().length < 2) {
+                    return 'Full name is required (min 2 characters).';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            TextFormField(
+              controller: _emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.email],
+              decoration: InputDecoration(
+                labelText: 'Email Address',
+                prefixIcon: const Icon(Icons.email_outlined, size: 18),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              validator: (v) {
+                final t = (v ?? '').trim();
+                if (t.isEmpty || !MineralAccessService.emailRegex.hasMatch(t)) {
+                  return 'Enter a valid email address.';
+                }
+                return null;
+              },
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _passwordCtrl,
+              obscureText: _obscurePassword,
+              autofillHints: [
+                _isSignUp
+                    ? AutofillHints.newPassword
+                    : AutofillHints.password,
+              ],
+              decoration: InputDecoration(
+                labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock_outline, size: 18),
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
+                ),
+              ),
+              validator: (v) {
+                if ((v ?? '').length < 6) {
+                  return 'Password must be at least 6 characters.';
+                }
+                return null;
+              },
+            ),
+            if (_feedback != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: _isError
+                      ? const Color(0xFFFEF2F2)
+                      : const Color(0xFFECFDF5),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: _isError
+                        ? const Color(0xFFFCA5A5)
+                        : const Color(0xFF86EFAC),
+                  ),
+                ),
+                child: Text(
+                  _feedback!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _isError
+                        ? const Color(0xFF991B1B)
+                        : const Color(0xFF166534),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            ElevatedButton(
+              onPressed: _submitting ? null : _submit,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.solidBrown,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: _submitting
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Text(_isSignUp ? 'Create Account' : 'Sign In'),
+            ),
+          ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Professional popup displayed when clicking any marker of the 11 Minerals.
+/// Shows permitted metadata and protects exact Latitude & Longitude behind
+/// Admin approval + server-verified Supabase authorization.
+class MineralLocationPopupDialog extends StatefulWidget {
+  final String mineralKey;
+  final String mineralDisplayName;
+  final String mineralShortDescription;
+  final String? photoAsset;
+  final String? iconAsset;
+  final String locationKey;
+  final String locationName;
+  final String region;
+  final void Function(double latitude, double longitude)? onCenterExactLocation;
+
+  const MineralLocationPopupDialog({
+    super.key,
+    required this.mineralKey,
+    required this.mineralDisplayName,
+    required this.mineralShortDescription,
+    this.photoAsset,
+    this.iconAsset,
+    required this.locationKey,
+    required this.locationName,
+    required this.region,
+    this.onCenterExactLocation,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required String mineralKey,
+    required String mineralDisplayName,
+    required String mineralShortDescription,
+    String? photoAsset,
+    String? iconAsset,
+    required String locationKey,
+    required String locationName,
+    required String region,
+    void Function(double latitude, double longitude)? onCenterExactLocation,
+  }) async {
+    setModalOpenWeb(true);
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => MineralLocationPopupDialog(
+          mineralKey: mineralKey,
+          mineralDisplayName: mineralDisplayName,
+          mineralShortDescription: mineralShortDescription,
+          photoAsset: photoAsset,
+          iconAsset: iconAsset,
+          locationKey: locationKey,
+          locationName: locationName,
+          region: region,
+          onCenterExactLocation: onCenterExactLocation,
+        ),
+      );
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 350));
+      setModalOpenWeb(false);
+    }
+  }
+
+  @override
+  State<MineralLocationPopupDialog> createState() =>
+      _MineralLocationPopupDialogState();
+}
+
+class _MineralLocationPopupDialogState
+    extends State<MineralLocationPopupDialog> {
+  final _service = MineralAccessService.instance;
+  LocationAccessCoordinateResult? _accessResult;
+  bool _loading = true;
+  RealtimeChannel? _realtimeChannel;
+  StreamSubscription<AuthState>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStatus();
+    _subscribeRealtime();
+    _authSub = _service.onAuthStateChanged.listen((_) {
+      if (mounted) {
+        _subscribeRealtime();
+        _loadStatus();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _service.unsubscribeChannel(_realtimeChannel);
+    super.dispose();
+  }
+
+  void _subscribeRealtime() {
+    _service.unsubscribeChannel(_realtimeChannel);
+    _realtimeChannel = _service.subscribeToMyLocationRequests(() {
+      if (mounted) {
+        _loadStatus(silent: true);
+      }
+    });
+  }
+
+  Future<void> _loadStatus({bool silent = false}) async {
+    if (!silent && mounted) {
+      setState(() => _loading = true);
+    }
+    final res = await _service.getLocationAccessAndCoordinates(
+      widget.locationKey,
+    );
+    if (!mounted) return;
+    setState(() {
+      _accessResult = res;
+      _loading = false;
+    });
+  }
+
+  Future<void> _openRequestConfirmationModal() async {
+    final notesCtrl = TextEditingController();
+    final nameCtrl = TextEditingController(
+      text: _service.currentUserDisplayName,
+    );
+    final formKey = GlobalKey<FormState>();
+    bool submitting = false;
+    String? errorMsg;
+
+    final submitted = await showDialog<LocationAccessSubmitResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.ltr,
+        child: StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final currentUser = _service.currentUser;
+            return AlertDialog(
+              backgroundColor: const Color(0xFFFAF6EE),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+                side: BorderSide(
+                  color: const Color(0xFFC59965).withValues(alpha: 0.7),
+                ),
+              ),
+              title: const Row(
+                children: [
+                  Icon(Icons.lock_outline_rounded, color: AppColors.solidBrown),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Request Exact Location Access',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2D241C),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 450,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF3ECE0),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFE0D5C3)),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Exact geographical coordinates (Latitude & Longitude) require Administrator approval. Coordinates remain protected until approved.',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFF4A2E1B),
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Mineral: ${widget.mineralDisplayName}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF2D241C),
+                              ),
+                            ),
+                            Text(
+                              'Location: ${widget.locationName} (${widget.region})',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF5A4A3A),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      if (currentUser == null)
+                        _CustomerAuthInlineCard(
+                          onAuthenticated: () {
+                            nameCtrl.text = _service.currentUserDisplayName;
+                            setModalState(() {});
+                          },
+                        )
+                      else
+                        Form(
+                          key: formKey,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                      color: const Color(0xFFE0D5C3)),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Signed in: ${currentUser.email ?? currentUser.id}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFF1F6E43),
+                                      ),
+                                    ),
+                                    Text(
+                                      'User ID: ${currentUser.id}',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: Color(0xFF64748B),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: nameCtrl,
+                                decoration: InputDecoration(
+                                  labelText: 'Full Name *',
+                                  prefixIcon: const Icon(Icons.person_outline,
+                                      size: 18),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                                validator: (v) {
+                                  if ((v ?? '').trim().length < 2) {
+                                    return 'Please enter your full name.';
+                                  }
+                                  return null;
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: notesCtrl,
+                                maxLines: 2,
+                                decoration: InputDecoration(
+                                  labelText: 'Purpose / Request Note (Optional)',
+                                  hintText:
+                                      'Reason for requesting exact coordinates',
+                                  prefixIcon: const Icon(Icons.notes_outlined,
+                                      size: 18),
+                                  filled: true,
+                                  fillColor: Colors.white,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (errorMsg != null) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF2F2),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFCA5A5)),
+                          ),
+                          child: Text(
+                            errorMsg!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF991B1B),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                if (currentUser != null)
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.solidBrown,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: submitting
+                        ? null
+                        : () async {
+                            if (!(formKey.currentState?.validate() ?? false)) {
+                              return;
+                            }
+                            setModalState(() {
+                              submitting = true;
+                              errorMsg = null;
+                            });
+                            final res = await _service
+                                .submitLocationAccessRequest(
+                              locationKey: widget.locationKey,
+                              userName: nameCtrl.text,
+                              notes: notesCtrl.text,
+                            );
+                            if (!ctx.mounted) return;
+                            if (res.success ||
+                                res.code == 'DUPLICATE_PENDING' ||
+                                res.code == 'ALREADY_APPROVED') {
+                              Navigator.pop(ctx, res);
+                            } else {
+                              setModalState(() {
+                                submitting = false;
+                                errorMsg = res.message;
+                              });
+                            }
+                          },
+                    icon: submitting
+                        ? const SizedBox(
+                            width: 15,
+                            height: 15,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.send_rounded, size: 17),
+                    label: Text(submitting ? 'Submitting...' : 'Submit Request'),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+
+    if (submitted != null && mounted) {
+      await _loadStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(submitted.message),
+          backgroundColor:
+              submitted.success ? const Color(0xFF1F6E43) : Colors.orange[800],
+        ),
+      );
+    }
+  }
+
+  String _shortSummary(String raw) {
+    final clean = raw.replaceAll('\n', ' ').trim();
+    if (clean.length <= 220) return clean;
+    return '${clean.substring(0, 220)}...';
+  }
+
+  String _formatDate(DateTime? dt) {
+    if (dt == null) return '—';
+    return intl.DateFormat('yyyy-MM-dd HH:mm').format(dt.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final dialogWidth = size.width < 600 ? size.width - 28 : 540.0;
+    final res = _accessResult;
+    final status = res?.status ?? 'NotRequested';
+    final authorized = res?.authorized == true &&
+        res?.exactLatitude != null &&
+        res?.exactLongitude != null;
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+        child: Container(
+          width: dialogWidth,
+          constraints: BoxConstraints(maxHeight: size.height * 0.90),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAF6EE),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: const Color(0xFFC59965).withValues(alpha: 0.75),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6B3B28), Color(0xFF8B5638)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: const Color(0xFFC59965)),
+                        ),
+                        child: widget.iconAsset != null
+                            ? Image.asset(
+                                widget.iconAsset!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, __, ___) => const Icon(
+                                  Icons.terrain_rounded,
+                                  color: Color(0xFFFFE0A3),
+                                ),
+                              )
+                            : const Icon(
+                                Icons.terrain_rounded,
+                                color: Color(0xFFFFE0A3),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.mineralDisplayName,
+                              style: const TextStyle(
+                                fontSize: 17.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.locationName.isNotEmpty
+                                  ? '${widget.locationName} • ${widget.region}'
+                                  : widget.region,
+                              style: TextStyle(
+                                fontFamily: 'NotoKufi',
+                                fontSize: 12.5,
+                                color: Colors.white.withValues(alpha: 0.90),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // General Information Card
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: const Color(0xFFE5DBCA)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Text(
+                                    'Mineral & Site Overview',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xFF2D241C),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  buildLocationStatusPill(
+                                    authorized ? 'Approved' : status,
+                                    overrideLabel: _statusLabelForUser(
+                                      authorized ? 'Approved' : status,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 18),
+                              _infoRow('Mineral Name', widget.mineralDisplayName),
+                              _infoRow(
+                                'Location Name',
+                                widget.locationName.isNotEmpty
+                                    ? widget.locationName
+                                    : 'Unavailable',
+                              ),
+                              _infoRow(
+                                'District / Region',
+                                widget.region.isNotEmpty
+                                    ? widget.region
+                                    : 'Unavailable',
+                              ),
+                              if (widget.mineralShortDescription.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                const Text(
+                                  'Mineral Information:',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFF5A4A3A),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _shortSummary(widget.mineralShortDescription),
+                                  textAlign: TextAlign.right,
+                                  textDirection: TextDirection.rtl,
+                                  style: const TextStyle(
+                                    fontFamily: 'NotoKufi',
+                                    fontSize: 13,
+                                    height: 1.55,
+                                    color: Color(0xFF33281E),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // Coordinates / Access Control Section
+                        if (_loading)
+                          const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(20),
+                              child: CircularProgressIndicator(
+                                color: AppColors.solidBrown,
+                              ),
+                            ),
+                          )
+                        else if (authorized)
+                          _buildApprovedCoordinatesCard(res!)
+                        else
+                          _buildRestrictedCoordinatesCard(status, res),
+                        const SizedBox(height: 12),
+                        _buildDialogAccountFooter(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDialogAccountFooter() {
+    final user = _service.currentUser;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5DBCA)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                user != null
+                    ? Icons.verified_user_outlined
+                    : Icons.person_outline_rounded,
+                size: 16,
+                color: user != null
+                    ? const Color(0xFF15803D)
+                    : const Color(0xFF6B5A49),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                user != null
+                    ? 'Signed in: ${user.email ?? _service.currentUserDisplayName}'
+                    : 'Not signed in (sign in when requesting access)',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xFF4B3D30),
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton.icon(
+                onPressed: () {
+                  MyLocationAccessRequestsDialog.show(
+                    context,
+                    mineralDisplayResolver: (k) =>
+                        MineralAccessService.formatMineralKeyFallback(k),
+                    onViewLocationRequested: (_) async {},
+                  );
+                },
+                icon: const Icon(Icons.list_alt_rounded, size: 15),
+                label: const Text('My Requests'),
+              ),
+              if (user != null)
+                TextButton.icon(
+                  onPressed: () async {
+                    await _service.signOutCustomer();
+                    await _loadStatus();
+                  },
+                  icon: const Icon(Icons.logout_rounded,
+                      size: 15, color: Color(0xFFB91C1C)),
+                  label: const Text(
+                    'Sign Out',
+                    style: TextStyle(color: Color(0xFFB91C1C)),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _statusLabelForUser(String status) {
+    switch (status) {
+      case 'Pending':
+        return 'Awaiting Admin Approval';
+      case 'Approved':
+        return 'Approved';
+      case 'Rejected':
+        return 'Request Rejected';
+      case 'Revoked':
+        return 'Access Revoked';
+      case 'Unauthenticated':
+        return 'Sign In Required';
+      default:
+        return 'Restricted';
+    }
+  }
+
+  Widget _buildApprovedCoordinatesCard(LocationAccessCoordinateResult res) {
+    final latStr = res.exactLatitude!.toStringAsFixed(6);
+    final lonStr = res.exactLongitude!.toStringAsFixed(6);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFECFDF5),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFF86EFAC), width: 1.3),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.verified_rounded, color: Color(0xFF15803D), size: 20),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Exact Geographical Coordinates (Approved)',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF14532D),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFBBF7D0)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _infoRow('Latitude (خط العرض)', latStr),
+                _infoRow('Longitude (خط الطول)', lonStr),
+                if (res.reviewedAt != null)
+                  _infoRow('Approved At', _formatDate(res.reviewedAt)),
+                if ((res.adminResponse ?? '').isNotEmpty)
+                  _infoRow('Admin Note', res.adminResponse!),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF15803D),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: '$latStr, $lonStr'));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Exact coordinates copied to clipboard.'),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.copy_rounded, size: 16),
+                label: const Text('Copy Coordinates'),
+              ),
+              if (widget.onCenterExactLocation != null)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFF15803D),
+                    side: const BorderSide(color: Color(0xFF15803D)),
+                  ),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    widget.onCenterExactLocation!(
+                      res.exactLatitude!,
+                      res.exactLongitude!,
+                    );
+                  },
+                  icon: const Icon(Icons.my_location_rounded, size: 16),
+                  label: const Text('Focus Map on Exact Location'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRestrictedCoordinatesCard(
+    String status,
+    LocationAccessCoordinateResult? res,
+  ) {
+    final isPending = status == 'Pending';
+    final isRejected = status == 'Rejected';
+    final isRevoked = status == 'Revoked';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF3ECE0),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: const Color(0xFFC59965).withValues(alpha: 0.75),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Row(
+            children: [
+              Icon(Icons.lock_outline_rounded,
+                  size: 19, color: AppColors.solidBrown),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Exact Geographical Coordinates Protected',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF3E2723),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE0D5C3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Latitude: ••••••••   |   Longitude: ••••••••',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF5A4A3A),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isPending
+                      ? 'Your access request is Pending Administrator review.'
+                      : isRejected
+                          ? 'Your previous request was rejected by the Administrator. Exact coordinates remain hidden.'
+                          : isRevoked
+                              ? 'Your previous access was revoked by the Administrator. Exact coordinates remain hidden.'
+                              : 'Exact Latitude and Longitude require Admin approval before viewing.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isRejected
+                        ? const Color(0xFFB91C1C)
+                        : isPending
+                            ? const Color(0xFFC2410C)
+                            : const Color(0xFF5A4A3A),
+                  ),
+                ),
+                if ((res?.adminResponse ?? '').isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Admin Response: ${res!.adminResponse}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF475569),
+                    ),
+                  ),
+                ],
+                if (res?.schemaMissing == true) ...[
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Note: Execute migration 003_mineral_location_access_system.sql in Supabase SQL Editor to activate exact coordinate requests.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: Color(0xFFB45309),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isPending
+                      ? const Color(0xFFD97706)
+                      : AppColors.solidBrown,
+                  foregroundColor: Colors.white,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: isPending ? null : _openRequestConfirmationModal,
+                icon: Icon(
+                  isPending ? Icons.hourglass_top_rounded : Icons.vpn_key_outlined,
+                  size: 17,
+                ),
+                label: Text(
+                  isPending
+                      ? 'Awaiting Admin Approval'
+                      : 'Request Exact Location Access',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.solidBrown,
+                  side: const BorderSide(color: AppColors.solidBrown),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                onPressed: () => _loadStatus(),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Refresh Status'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 145,
+            child: Text(
+              '$label:',
+              style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: const TextStyle(
+                fontFamily: 'NotoKufi',
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF1E293B),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Customer Dashboard dialog: "My Location Access Requests"
+class MyLocationAccessRequestsDialog extends StatefulWidget {
+  final String Function(String mineralKey) mineralDisplayResolver;
+  final Future<void> Function(LocationAccessRequestRecord req)
+      onViewLocationRequested;
+
+  const MyLocationAccessRequestsDialog({
+    super.key,
+    required this.mineralDisplayResolver,
+    required this.onViewLocationRequested,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required String Function(String mineralKey) mineralDisplayResolver,
+    required Future<void> Function(LocationAccessRequestRecord req)
+        onViewLocationRequested,
+  }) async {
+    setModalOpenWeb(true);
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => MyLocationAccessRequestsDialog(
+          mineralDisplayResolver: mineralDisplayResolver,
+          onViewLocationRequested: onViewLocationRequested,
+        ),
+      );
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 350));
+      setModalOpenWeb(false);
+    }
+  }
+
+  @override
+  State<MyLocationAccessRequestsDialog> createState() =>
+      _MyLocationAccessRequestsDialogState();
+}
+
+class _MyLocationAccessRequestsDialogState
+    extends State<MyLocationAccessRequestsDialog> {
+  final _service = MineralAccessService.instance;
+  List<LocationAccessRequestRecord> _requests = const [];
+  bool _loading = true;
+  String? _error;
+  RealtimeChannel? _realtimeChannel;
+  StreamSubscription<AuthState>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRequests();
+    _subscribeRealtime();
+    _authSub = _service.onAuthStateChanged.listen((_) {
+      if (mounted) {
+        _subscribeRealtime();
+        _loadRequests();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _service.unsubscribeChannel(_realtimeChannel);
+    super.dispose();
+  }
+
+  void _subscribeRealtime() {
+    _service.unsubscribeChannel(_realtimeChannel);
+    _realtimeChannel = _service.subscribeToMyLocationRequests(() {
+      if (mounted) {
+        _loadRequests(silent: true);
+      }
+    });
+  }
+
+  Future<void> _loadRequests({bool silent = false}) async {
+    if (_service.currentUser == null) {
+      if (mounted) {
+        setState(() {
+          _requests = const [];
+          _loading = false;
+          _error = null;
+        });
+      }
+      return;
+    }
+
+    if (!silent && mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+
+    try {
+      final list = await _service.fetchMyLocationAccessRequests();
+      if (!mounted) return;
+      setState(() {
+        _requests = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  String _formatDate(DateTime dt) {
+    return intl.DateFormat('yyyy-MM-dd HH:mm').format(dt.toLocal());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final dialogWidth = size.width < 720 ? size.width - 28 : 680.0;
+    final user = _service.currentUser;
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+        child: Container(
+          width: dialogWidth,
+          constraints: BoxConstraints(maxHeight: size.height * 0.88),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAF6EE),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: const Color(0xFFC59965).withValues(alpha: 0.75),
+              width: 1.5,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6B3B28), Color(0xFF8B5638)],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.track_changes_rounded,
+                          color: Color(0xFFFFE0A3), size: 24),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'My Location Access Requests',
+                              style: TextStyle(
+                                fontSize: 17.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              'طلبات صلاحية الإحداثيات للمعادن الـ 11',
+                              style: TextStyle(
+                                fontFamily: 'NotoKufi',
+                                fontSize: 12,
+                                color: Color(0xFFFFE0A3),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (user != null)
+                        IconButton(
+                          tooltip: 'Refresh',
+                          onPressed: () => _loadRequests(),
+                          icon: const Icon(Icons.refresh_rounded,
+                              color: Colors.white),
+                        ),
+                      IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(18),
+                    child: user == null
+                        ? _CustomerAuthInlineCard(
+                            onAuthenticated: () => _loadRequests(),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 12, vertical: 10),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                      color: const Color(0xFFE0D5C3)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.person_outline,
+                                        size: 18, color: AppColors.solidBrown),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${_service.currentUserDisplayName} (${user.email ?? user.id})',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF2D241C),
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton.icon(
+                                      onPressed: () async {
+                                        await _service.signOutCustomer();
+                                        _loadRequests();
+                                      },
+                                      icon: const Icon(Icons.logout_rounded,
+                                          size: 16),
+                                      label: const Text('Sign Out'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              if (_loading)
+                                const Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: CircularProgressIndicator(
+                                      color: AppColors.solidBrown,
+                                    ),
+                                  ),
+                                )
+                              else if (_error != null)
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFEF2F2),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0xFFFCA5A5)),
+                                  ),
+                                  child: Text(
+                                    _error!,
+                                    style: const TextStyle(
+                                      color: Color(0xFF991B1B),
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                )
+                              else if (_requests.isEmpty)
+                                Container(
+                                  padding: const EdgeInsets.all(28),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: const Color(0xFFE5DBCA)),
+                                  ),
+                                  child: const Column(
+                                    children: [
+                                      Icon(Icons.location_searching_rounded,
+                                          size: 38, color: Color(0xFF94A3B8)),
+                                      SizedBox(height: 10),
+                                      Text(
+                                        'No Location Access Requests Yet',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF2D241C),
+                                        ),
+                                      ),
+                                      SizedBox(height: 4),
+                                      Text(
+                                        'Click any mineral marker on the map and press "Request Exact Location Access" to submit a request.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: Color(0xFF64748B),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else
+                                ListView.separated(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: _requests.length,
+                                  separatorBuilder: (_, __) =>
+                                      const SizedBox(height: 10),
+                                  itemBuilder: (_, idx) {
+                                    final req = _requests[idx];
+                                    return _buildRequestItemCard(req);
+                                  },
+                                ),
+                            ],
+                          ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRequestItemCard(LocationAccessRequestRecord req) {
+    final isApproved = req.status == 'Approved';
+    final isPending = req.status == 'Pending';
+    final isRejected = req.status == 'Rejected';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE0D5C3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.mineralDisplayResolver(req.mineralKey),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF2D241C),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${req.locationName} (${req.region})',
+                      style: const TextStyle(
+                        fontFamily: 'NotoKufi',
+                        fontSize: 12.5,
+                        color: Color(0xFF5A4A3A),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              buildLocationStatusPill(req.status),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Requested: ${_formatDate(req.requestedAt)}',
+            style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+          ),
+          if ((req.adminResponse ?? '').isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Admin Response: ${req.adminResponse}',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF334155),
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (isPending)
+            const Text(
+              'Awaiting Admin Approval',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFC2410C),
+              ),
+            )
+          else if (isRejected)
+            const Text(
+              'Request Rejected',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFFB91C1C),
+              ),
+            )
+          else if (req.status == 'Revoked')
+            const Text(
+              'Access Revoked by Administrator',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF475569),
+              ),
+            )
+          else if (isApproved)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF15803D),
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () async {
+                Navigator.of(context).pop();
+                await widget.onViewLocationRequested(req);
+              },
+              icon: const Icon(Icons.my_location_rounded, size: 17),
+              label: const Text('View Exact Location'),
+            ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show TextInput;
 import 'package:intl/intl.dart' as intl;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/services/mineral_access_service.dart';
@@ -33,7 +33,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String? _authError;
 
   // Dashboard navigation & data state
-  // 0 = Mineral Access Requests, 1 = Issued Passkeys, 2 = Restricted Minerals
+  // 0 = Mineral Location Access Requests, 1 = Coordinate Audit Log,
+  // 2 = Protected Minerals (11)
   int _selectedSection = 0;
   bool _loadingData = false;
   String? _dataError;
@@ -42,13 +43,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   bool _realtimeConnected = false;
 
   // Search & filters
-  final _searchController = TextEditingController();
-  final _requestsHorizontalCtrl = ScrollController();
-  final _passkeysHorizontalCtrl = ScrollController();
-  String _searchQuery = '';
-  String _statusFilter = 'All'; // All, Pending, Approved, Rejected
-  String _mineralFilter = 'All';
-  String _passkeyStatusFilter = 'All'; // All, Active, Revoked, Expired
+  final _locReqHorizontalCtrl = ScrollController();
+  final _locReqSearchController = TextEditingController();
+  final _logSearchController = TextEditingController();
+  String _locReqSearchQuery = '';
+  String _locReqStatusFilter = 'All'; // All, Pending, Approved, Rejected, Revoked
+  String _locReqMineralFilter = 'All';
+  String _logSearchQuery = '';
+  String _logActionFilter = 'All';
 
   @override
   void initState() {
@@ -67,9 +69,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _service.unsubscribeChannel(_realtimeChannel);
     _emailController.dispose();
     _passwordController.dispose();
-    _searchController.dispose();
-    _requestsHorizontalCtrl.dispose();
-    _passkeysHorizontalCtrl.dispose();
+    _locReqHorizontalCtrl.dispose();
+    _locReqSearchController.dispose();
+    _logSearchController.dispose();
     super.dispose();
   }
 
@@ -157,6 +159,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     setState(() => _signingIn = false);
 
     if (res.success) {
+      TextInput.finishAutofillContext();
       _passwordController.clear();
       await _verifyAdminAccess();
     } else {
@@ -177,18 +180,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Admin Actions
+  // Admin Theme & Helpers
   // ---------------------------------------------------------------------------
-
-  Future<void> _approveRequest(MineralAccessRequestRecord req) async {
-    try {
-      await _service.reviewRequest(requestId: req.id, action: 'Approve');
-      await _loadDashboardData(silent: true);
-      _showToast('Request for ${req.customerEmail} approved.');
-    } catch (e) {
-      _showToast('Failed to approve request: $e', isError: true);
-    }
-  }
 
   ThemeData _buildAdminTheme(BuildContext context) {
     final base = Theme.of(context);
@@ -295,688 +288,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           data: _buildAdminTheme(ctx),
           child: builder(ctx),
         ),
-      ),
-    );
-  }
-
-  Future<void> _rejectRequestDialog(MineralAccessRequestRecord req) async {
-    final reasonCtrl = TextEditingController(text: req.rejectionReason ?? '');
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reject Access Request'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Reject request from ${req.customerEmail} for ${_mineralsSummary(req.mineralKeys)}? Any active passkeys for this request will also be revoked.',
-                style: const TextStyle(fontSize: 13.5, height: 1.45),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: reasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Rejection Reason (Optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Reject Request'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-    try {
-      await _service.reviewRequest(
-        requestId: req.id,
-        action: 'Reject',
-        rejectionReason: reasonCtrl.text.trim(),
-      );
-      await _loadDashboardData(silent: true);
-      _showToast('Request rejected.');
-    } catch (e) {
-      _showToast('Failed to reject request: $e', isError: true);
-    }
-  }
-
-  Future<void> _issuePasskeyDialog(MineralAccessRequestRecord req) async {
-    int selectedDays = 30;
-    bool useCustomExpiry = false;
-    final now = DateTime.now();
-    DateTime customExpiryLocal = DateTime(now.year, now.month, now.day + 1, 23, 59);
-    final customCtrl = TextEditingController();
-    bool useCustom = false;
-    bool issuing = false;
-    String? errorText;
-
-    final issued = await _showLtrDialog<IssuedPasskeyResponse>(
-      barrierDismissible: false,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return AlertDialog(
-              title: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: _AdminColors.champagne,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: _AdminColors.gold.withValues(alpha: 0.5),
-                      ),
-                    ),
-                    child: const Icon(
-                      Icons.vpn_key_rounded,
-                      size: 19,
-                      color: _AdminColors.bronze,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(child: Text('Issue Access Passkey')),
-                ],
-              ),
-              content: SizedBox(
-                width: 480,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: _AdminColors.surfaceWarm,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: _AdminColors.border),
-                        ),
-                        child: Column(
-                          children: [
-                            _kvLine('Customer', req.customerEmail),
-                            const SizedBox(height: 6),
-                            _kvLine(
-                              'Minerals (${req.mineralKeys.length})',
-                              _mineralsSummary(req.mineralKeys),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      const Text(
-                        'Passkey Validity Period',
-                        style: TextStyle(
-                            fontWeight: FontWeight.w600, fontSize: 13),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          ...[7, 30, 90, 365].map((days) {
-                            final active =
-                                !useCustomExpiry && selectedDays == days;
-                            return ChoiceChip(
-                              label: Text('$days days'),
-                              selected: active,
-                              onSelected: (_) => setModalState(() {
-                                useCustomExpiry = false;
-                                selectedDays = days;
-                                errorText = null;
-                              }),
-                            );
-                          }),
-                          ChoiceChip(
-                            avatar: const Icon(Icons.event_available_outlined,
-                                size: 16),
-                            label: const Text('Custom Date & Time'),
-                            selected: useCustomExpiry,
-                            onSelected: (_) => setModalState(() {
-                              useCustomExpiry = true;
-                              errorText = null;
-                            }),
-                          ),
-                        ],
-                      ),
-                      if (useCustomExpiry) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFF8FAFC),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: const Color(0xFFE2E8F0)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      icon: const Icon(
-                                          Icons.calendar_today_outlined,
-                                          size: 16),
-                                      label: Text(
-                                        intl.DateFormat('yyyy-MM-dd')
-                                            .format(customExpiryLocal),
-                                      ),
-                                      onPressed: () async {
-                                        final today = DateTime.now();
-                                        final picked = await showDatePicker(
-                                          context: ctx,
-                                          initialDate: customExpiryLocal.isBefore(
-                                                  DateTime(today.year,
-                                                      today.month, today.day))
-                                              ? today
-                                              : customExpiryLocal,
-                                          firstDate: DateTime(today.year,
-                                              today.month, today.day),
-                                          lastDate: DateTime(today.year + 10),
-                                          builder: (c, child) => Directionality(
-                                            textDirection: TextDirection.ltr,
-                                            child: child!,
-                                          ),
-                                        );
-                                        if (picked != null) {
-                                          setModalState(() {
-                                            customExpiryLocal = DateTime(
-                                              picked.year,
-                                              picked.month,
-                                              picked.day,
-                                              customExpiryLocal.hour,
-                                              customExpiryLocal.minute,
-                                            );
-                                            errorText = null;
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      icon: const Icon(
-                                          Icons.access_time_outlined,
-                                          size: 16),
-                                      label: Text(
-                                        intl.DateFormat('HH:mm')
-                                            .format(customExpiryLocal),
-                                      ),
-                                      onPressed: () async {
-                                        final picked = await showTimePicker(
-                                          context: ctx,
-                                          initialTime: TimeOfDay.fromDateTime(
-                                              customExpiryLocal),
-                                          builder: (c, child) => Directionality(
-                                            textDirection: TextDirection.ltr,
-                                            child: child!,
-                                          ),
-                                        );
-                                        if (picked != null) {
-                                          setModalState(() {
-                                            customExpiryLocal = DateTime(
-                                              customExpiryLocal.year,
-                                              customExpiryLocal.month,
-                                              customExpiryLocal.day,
-                                              picked.hour,
-                                              picked.minute,
-                                            );
-                                            errorText = null;
-                                          });
-                                        }
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Expires at: ${intl.DateFormat('yyyy-MM-dd HH:mm').format(customExpiryLocal)} (Local time)',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF475569),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 14),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text(
-                          'Specify Custom Passkey (Optional)',
-                          style: TextStyle(fontSize: 13.5),
-                        ),
-                        subtitle: const Text(
-                          'Leave off for cryptographically random server generation',
-                          style: TextStyle(fontSize: 11.5),
-                        ),
-                        value: useCustom,
-                        onChanged: (v) => setModalState(() => useCustom = v),
-                      ),
-                      if (useCustom) ...[
-                        const SizedBox(height: 8),
-                        TextField(
-                          controller: customCtrl,
-                          textCapitalization: TextCapitalization.characters,
-                          decoration: const InputDecoration(
-                            labelText: 'Custom Passkey (min 8 characters)',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ],
-                      if (errorText != null) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          errorText!,
-                          style: const TextStyle(
-                            color: Color(0xFFB3261E),
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: issuing ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancel'),
-                ),
-                ElevatedButton.icon(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF1F6E43),
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: issuing
-                      ? null
-                      : () async {
-                          if (useCustomExpiry &&
-                              !customExpiryLocal.isAfter(DateTime.now())) {
-                            setModalState(() => errorText =
-                                'Selected expiry date and time must be in the future.');
-                            return;
-                          }
-                          if (useCustom && customCtrl.text.trim().length < 8) {
-                            setModalState(() => errorText =
-                                'Custom passkey must be at least 8 characters.');
-                            return;
-                          }
-                          setModalState(() {
-                            issuing = true;
-                            errorText = null;
-                          });
-                          try {
-                            final response = await _service.issuePasskey(
-                              requestId: req.id,
-                              expiresInDays: selectedDays,
-                              expiresAt:
-                                  useCustomExpiry ? customExpiryLocal : null,
-                              customPasskey: useCustom ? customCtrl.text : null,
-                            );
-                            if (ctx.mounted) Navigator.pop(ctx, response);
-                          } catch (e) {
-                            setModalState(() {
-                              issuing = false;
-                              errorText = e.toString();
-                            });
-                          }
-                        },
-                  icon: issuing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.vpn_key_rounded, size: 18),
-                  label: Text(issuing ? 'Generating...' : 'Generate Passkey'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-
-    if (issued != null && mounted) {
-      await _loadDashboardData(silent: true);
-      await _showIssuedPasskeyModal(issued);
-    }
-  }
-
-  Future<void> _showIssuedPasskeyModal(IssuedPasskeyResponse issued) async {
-    await _showLtrDialog<void>(
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.verified_rounded, color: Color(0xFF1F6E43)),
-            SizedBox(width: 10),
-            Text('Passkey Generated Securely'),
-          ],
-        ),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Share this passkey with ${issued.customerEmail} for ${_mineralsSummary(issued.mineralKeys)}:',
-                style: const TextStyle(fontSize: 13.5),
-              ),
-              const SizedBox(height: 14),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3F6F4),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFF1F6E43)),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SelectableText(
-                        issued.plainPasskey,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.4,
-                          color: Color(0xFF134E2E),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Copy Passkey',
-                      icon: const Icon(Icons.copy_rounded),
-                      onPressed: () {
-                        Clipboard.setData(
-                            ClipboardData(text: issued.plainPasskey));
-                        _showToast('Passkey copied to clipboard.');
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              _kvLine('Expires At', _formatDateTime(issued.expiresAt)),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFFF8E1),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: const Color(0xFFFFD54F)),
-                ),
-                child: const Text(
-                  'Security Notice: Only a cryptographic SHA-256 hash is stored in Supabase. Copy this passkey now — it cannot be retrieved again in plain text.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF6D4C00)),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Done'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _revokeRequestAccessDialog(
-      MineralAccessRequestRecord req) async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Revoke Customer Access'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Revoke all active passkeys and mark request as Rejected for ${req.customerEmail} (${_mineralsSummary(req.mineralKeys)})?',
-                style: const TextStyle(fontSize: 13.5, height: 1.45),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Revocation Reason (Optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Revoke Access'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-    try {
-      await _service.revokeRequestAccess(
-        requestId: req.id,
-        reason: reasonCtrl.text.trim(),
-      );
-      await _loadDashboardData(silent: true);
-      _showToast('Access revoked.');
-    } catch (e) {
-      _showToast('Failed to revoke access: $e', isError: true);
-    }
-  }
-
-  Future<void> _revokeSinglePasskey(IssuedPasskeyRecord pk) async {
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Revoke Passkey'),
-        content: Text(
-          'Revoke passkey ${pk.passkeyHint} for ${pk.customerEmail} (${_mineralsSummary(pk.mineralKeys)}) immediately?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB3261E),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Revoke'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) return;
-    try {
-      await _service.revokePasskey(
-        passkeyId: pk.id,
-        reason: 'Revoked via Admin Dashboard',
-      );
-      await _loadDashboardData(silent: true);
-      _showToast('Passkey revoked.');
-    } catch (e) {
-      _showToast('Failed to revoke passkey: $e', isError: true);
-    }
-  }
-
-  Future<void> _showRequestDetailsDialog(MineralAccessRequestRecord req) async {
-    await _showLtrDialog<void>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Access Request Details'),
-        content: SizedBox(
-          width: 520,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _kvLine('Request ID', req.id),
-                _kvLine('Customer Email', req.customerEmail),
-                _kvLine('Status', req.status),
-                _kvLine('Requested At', _formatDateTime(req.requestedAt)),
-                if (req.reviewedAt != null)
-                  _kvLine('Reviewed At', _formatDateTime(req.reviewedAt!)),
-                if ((req.rejectionReason ?? '').isNotEmpty)
-                  _kvLine('Rejection Reason', req.rejectionReason!),
-                const SizedBox(height: 10),
-                Text(
-                  'Selected Minerals (${req.mineralKeys.length})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13,
-                    color: Color(0xFF475569),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _buildMineralChips(req.mineralKeys, maxCompact: 20),
-                const Divider(height: 24),
-                const Text(
-                  'Issued Passkeys for This Request',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5),
-                ),
-                const SizedBox(height: 8),
-                if (req.passkeys.isEmpty)
-                  const Text(
-                    'No passkey has been issued yet.',
-                    style: TextStyle(color: Colors.black54, fontSize: 13),
-                  )
-                else
-                  ...req.passkeys.map(
-                    (pk) => Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8F9FB),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFFE5E7EB)),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${pk.passkeyHint}  •  ${pk.effectiveStatus}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Text(
-                                  'Issued: ${_formatDateTime(pk.issuedAt)} | Expires: ${_formatDateTime(pk.expiresAt)} | Uses: ${pk.useCount}',
-                                  style: const TextStyle(
-                                    fontSize: 11.5,
-                                    color: Colors.black54,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (pk.isEffectiveActive)
-                            TextButton(
-                              onPressed: () {
-                                Navigator.pop(ctx);
-                                _revokeSinglePasskey(pk);
-                              },
-                              child: const Text(
-                                'Revoke',
-                                style: TextStyle(color: Color(0xFFB3261E)),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          if (req.status == 'Pending') ...[
-            TextButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _rejectRequestDialog(req);
-              },
-              child: const Text(
-                'Reject',
-                style: TextStyle(color: Color(0xFFB3261E)),
-              ),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(ctx);
-                _approveRequest(req);
-              },
-              child: const Text('Approve'),
-            ),
-          ],
-          if (req.status != 'Rejected')
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF1F6E43),
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                Navigator.pop(ctx);
-                _issuePasskeyDialog(req);
-              },
-              icon: const Icon(Icons.vpn_key_rounded, size: 16),
-              label: const Text('Issue Passkey'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }
@@ -1143,12 +454,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                   Padding(
                     padding: const EdgeInsets.all(32),
-                    child: Form(
-                      key: _loginFormKey,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
+                    child: AutofillGroup(
+                      child: Form(
+                        key: _loginFormKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                           Row(
                             children: [
                               Container(
@@ -1203,7 +515,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                       ),
                                     ),
                                     Text(
-                                      'Mineral Access & Passkey Control',
+                                      'Mineral Location Access Control',
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         color: _AdminColors.inkMuted,
@@ -1218,6 +530,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           TextFormField(
                             controller: _emailController,
                             keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.email],
                             decoration: const InputDecoration(
                               labelText: 'Administrator Email',
                               prefixIcon: Icon(Icons.email_outlined),
@@ -1235,6 +548,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           TextFormField(
                             controller: _passwordController,
                             obscureText: _obscurePassword,
+                            autofillHints: const [AutofillHints.password],
                             onFieldSubmitted: (_) => _handleSignIn(),
                             decoration: InputDecoration(
                               labelText: 'Password',
@@ -1323,6 +637,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ],
                           ),
                         ],
+                        ),
                       ),
                     ),
                   ),
@@ -1420,7 +735,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'MINERAL ACCESS PORTAL',
+                              'LOCATION ACCESS PORTAL',
                               style: TextStyle(
                                 color: Color(0xFFD9A760),
                                 fontSize: 10.5,
@@ -1449,21 +764,19 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
                 _sidebarNavItem(
                   index: 0,
-                  icon: Icons.inbox_rounded,
-                  label: 'Mineral Access Requests',
-                  badgeCount: _snapshot?.pendingRequests,
+                  icon: Icons.pin_drop_outlined,
+                  label: 'Mineral Location Access',
+                  badgeCount: _snapshot?.pendingLocationRequests,
                 ),
                 _sidebarNavItem(
                   index: 1,
-                  icon: Icons.vpn_key_rounded,
-                  label: 'Issued Passkeys',
-                  badgeCount: _snapshot?.activePasskeysCount,
-                  badgeColor: const Color(0xFF138F4F),
+                  icon: Icons.history_rounded,
+                  label: 'Coordinate Audit Log',
                 ),
                 _sidebarNavItem(
                   index: 2,
-                  icon: Icons.lock_outline_rounded,
-                  label: 'Restricted Minerals (11)',
+                  icon: Icons.shield_outlined,
+                  label: 'Protected Minerals (11)',
                 ),
                 const Spacer(),
                 Container(
@@ -1687,22 +1000,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _sectionTitle() {
     switch (_selectedSection) {
       case 1:
-        return 'Issued Passkeys';
+        return 'Coordinate Access Audit Log';
       case 2:
-        return 'Restricted Minerals (11)';
+        return 'Protected Minerals (11)';
       default:
-        return 'Mineral Access Requests';
+        return 'Mineral Location Access Requests';
     }
   }
 
   String _sectionSubtitle() {
     switch (_selectedSection) {
       case 1:
-        return 'Monitor active hashed credentials, expiry schedules, and usage counts';
+        return 'Real-time audit history of exact Latitude & Longitude requests, approvals, rejections, revocations, and views';
       case 2:
-        return 'Strategic minerals protected by passkey verification and row-level policy';
+        return '11 strategic minerals whose exact coordinates require Admin location approval';
       default:
-        return 'Review customer inquiries, approve access, and issue time-bound passkeys';
+        return 'Review customer requests and approve, reject, or revoke exact geographical coordinate access';
     }
   }
 
@@ -1893,9 +1206,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             _buildSummaryCards(snapshot),
             const SizedBox(height: 24),
             if (_selectedSection == 0)
-              _buildRequestsSection(snapshot, isDesktop)
+              _buildLocationRequestsSection(snapshot, isDesktop)
             else if (_selectedSection == 1)
-              _buildPasskeysSection(snapshot, isDesktop)
+              _buildLocationAuditLogTabSection(snapshot)
             else
               _buildRestrictedMineralsSection(snapshot),
           ],
@@ -1905,38 +1218,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildSummaryCards(AdminDashboardSnapshot snapshot) {
+    final locTotal = snapshot.locationRequests.length;
+    final locPending = snapshot.pendingLocationRequests;
+    final locApproved =
+        snapshot.locationRequests.where((r) => r.status == 'Approved').length;
+    final locRejectedOrRevoked = snapshot.locationRequests
+        .where((r) => r.status == 'Rejected' || r.status == 'Revoked')
+        .length;
+
     final cards = [
       _StatCardData(
-        title: 'Total Requests',
-        subtitle: 'All customer submissions',
-        count: snapshot.totalRequests,
-        icon: Icons.assignment_outlined,
+        title: 'Location Requests',
+        subtitle: 'All coordinate requests',
+        count: locTotal,
+        icon: Icons.pin_drop_outlined,
         color: _AdminColors.bronze,
         bgColor: _AdminColors.champagne,
       ),
       _StatCardData(
         title: 'Pending Review',
         subtitle: 'Awaiting admin decision',
-        count: snapshot.pendingRequests,
+        count: locPending,
         icon: Icons.hourglass_top_rounded,
-        color: const Color(0xFFB45309),
-        bgColor: const Color(0xFFFEF3C7),
+        color: const Color(0xFFC2410C),
+        bgColor: const Color(0xFFFFF7ED),
       ),
       _StatCardData(
-        title: 'Approved Access',
-        subtitle: '${snapshot.activePasskeysCount} active passkeys',
-        count: snapshot.approvedRequests,
+        title: 'Approved Coordinates',
+        subtitle: 'Exact Lat/Lon granted',
+        count: locApproved,
         icon: Icons.verified_outlined,
         color: const Color(0xFF15803D),
         bgColor: const Color(0xFFDCFCE7),
       ),
       _StatCardData(
         title: 'Rejected / Revoked',
-        subtitle: 'Declined or revoked access',
-        count: snapshot.rejectedRequests,
+        subtitle: 'Denied or revoked access',
+        count: locRejectedOrRevoked,
         icon: Icons.block_rounded,
-        color: const Color(0xFFB91C1C),
-        bgColor: const Color(0xFFFEE2E2),
+        color: const Color(0xFF475569),
+        bgColor: const Color(0xFFF1F5F9),
       ),
     ];
 
@@ -2088,161 +1409,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Section 0: Mineral Access Requests
+  // Shared Table & UI Primitives
   // ---------------------------------------------------------------------------
-
-  Widget _buildRequestsSection(
-      AdminDashboardSnapshot snapshot, bool isDesktop) {
-    final restrictedMinerals =
-        snapshot.minerals.where((m) => m.isRestricted).toList();
-
-    final q = _searchQuery.trim().toLowerCase();
-    final filtered = snapshot.requests.where((r) {
-      if (_statusFilter != 'All' && r.status != _statusFilter) return false;
-      if (_mineralFilter != 'All' && !r.mineralKeys.contains(_mineralFilter)) {
-        return false;
-      }
-      if (q.isNotEmpty) {
-        final emailMatch = r.customerEmail.toLowerCase().contains(q);
-        final keyMatch = r.mineralKeys.any(
-          (k) =>
-              k.toLowerCase().contains(q) ||
-              _mineralDisplay(k).toLowerCase().contains(q),
-        );
-        final hintMatch = r.passkeys
-            .any((p) => p.passkeyHint.toLowerCase().contains(q));
-        if (!emailMatch && !keyMatch && !hintMatch) return false;
-      }
-      return true;
-    }).toList();
-
-    return _buildSurfaceCard(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Access Request Queue',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: _AdminColors.ink,
-                      ),
-                    ),
-                  ),
-                  _buildSectionCountBadge(filtered.length, 'request'),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: isDesktop ? 310 : double.infinity,
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _searchQuery = v),
-                      decoration: InputDecoration(
-                        hintText: 'Search customer email, mineral, or passkey...',
-                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
-                        suffixIcon: _searchQuery.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18),
-                                onPressed: () {
-                                  _searchController.clear();
-                                  setState(() => _searchQuery = '');
-                                },
-                              )
-                            : null,
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 170,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _statusFilter,
-                      isExpanded: true,
-                      isDense: true,
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      items: const [
-                        DropdownMenuItem(
-                            value: 'All',
-                            child: Text('All Statuses',
-                                overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem(
-                            value: 'Pending',
-                            child: Text('Pending',
-                                overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem(
-                            value: 'Approved',
-                            child: Text('Approved',
-                                overflow: TextOverflow.ellipsis)),
-                        DropdownMenuItem(
-                            value: 'Rejected',
-                            child: Text('Rejected',
-                                overflow: TextOverflow.ellipsis)),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => _statusFilter = v ?? 'All'),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 255,
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _mineralFilter,
-                      isExpanded: true,
-                      isDense: true,
-                      decoration: const InputDecoration(labelText: 'Mineral'),
-                      items: [
-                        const DropdownMenuItem(
-                          value: 'All',
-                          child: Text('All 11 Minerals',
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        ...restrictedMinerals.map(
-                          (m) => DropdownMenuItem(
-                            value: m.mineralKey,
-                            child: Text(
-                              m.displayLabel,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                      ],
-                      onChanged: (v) =>
-                          setState(() => _mineralFilter = v ?? 'All'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1, color: _AdminColors.border),
-        if (filtered.isEmpty)
-          _buildEmptyState(
-            icon: Icons.inbox_outlined,
-            title: 'No Mineral Access Requests Found',
-            subtitle: _searchQuery.isNotEmpty ||
-                    _statusFilter != 'All' ||
-                    _mineralFilter != 'All'
-                ? 'Try clearing your search or filter criteria.'
-                : 'New customer requests submitted from the 11 restricted minerals will appear here automatically.',
-          )
-        else if (isDesktop)
-          _buildRequestsDesktopTable(filtered)
-        else
-          _buildRequestsMobileList(filtered),
-      ],
-    );
-  }
 
   Widget _buildResponsiveDataTable({
     required ScrollController controller,
@@ -2273,36 +1441,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildPasskeyTokenBadge(String hint, {bool isActive = false}) {
-    final bg = isActive ? const Color(0xFFE6F6EC) : const Color(0xFFF6F1E9);
-    final border = isActive ? const Color(0xFFB5E3C5) : _AdminColors.border;
-    final fg = isActive ? const Color(0xFF156E3E) : _AdminColors.ink;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.key_rounded, size: 13.5, color: fg),
-          const SizedBox(width: 6),
-          Text(
-            hint,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.45,
-              color: fg,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildTableActionIcon({
     required String tooltip,
     required IconData icon,
@@ -2328,70 +1466,626 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildRequestsDesktopTable(List<MineralAccessRequestRecord> requests) {
-    return _buildResponsiveDataTable(
-      controller: _requestsHorizontalCtrl,
-      child: DataTable(
-        columnSpacing: 18,
-        horizontalMargin: 18,
-        headingRowHeight: 46,
-        dividerThickness: 0.8,
-        headingRowColor: WidgetStateProperty.all(_AdminColors.surfaceWarm),
-        dataRowMinHeight: 64,
-        dataRowMaxHeight: 112,
-        columns: const [
-          DataColumn(label: Text('CUSTOMER EMAIL', style: _thStyle)),
-          DataColumn(label: Text('SELECTED MINERALS', style: _thStyle)),
-          DataColumn(label: Text('REQUESTED', style: _thStyle)),
-          DataColumn(label: Text('STATUS', style: _thStyle)),
-          DataColumn(label: Text('PASSKEY', style: _thStyle)),
-          DataColumn(label: Text('ACTIONS', style: _thStyle)),
+  // ---------------------------------------------------------------------------
+  // Section 3: Mineral Location Access Requests (Exact Lat/Lon Approval)
+  // ---------------------------------------------------------------------------
+
+  Future<void> _approveLocationRequest(LocationAccessRequestRecord req) async {
+    final noteCtrl = TextEditingController(
+      text: 'Exact geographical coordinate access approved.',
+    );
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Approve Exact Location Access'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _kvLine('Request ID', req.id),
+              _kvLine('Customer / User', req.userName),
+              _kvLine('User ID', req.userId),
+              _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
+              _kvLine('Location', req.locationName),
+              if (req.region.isNotEmpty) _kvLine('Region', req.region),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Admin Response / Approval Note (Optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF15803D),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.check_circle_outline, size: 18),
+            label: const Text('Approve Access'),
+          ),
         ],
-        rows: requests.map((req) {
-          final activePk = req.activePasskey;
-          return DataRow(
-            cells: [
-              DataCell(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(
-                      radius: 15,
-                      backgroundColor: _AdminColors.champagne,
-                      child: Text(
-                        req.customerEmail.isNotEmpty
-                            ? req.customerEmail[0].toUpperCase()
-                            : '?',
-                        style: const TextStyle(
-                          color: _AdminColors.bronzeDeep,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 180),
-                      child: Tooltip(
-                        message: req.customerEmail,
+      ),
+    );
+    final note = noteCtrl.text.trim();
+    noteCtrl.dispose();
+    if (confirmed != true) return;
+
+    try {
+      await _service.reviewLocationAccessRequest(
+        requestId: req.id,
+        action: 'Approve',
+        adminResponse: note.isEmpty ? null : note,
+      );
+      if (!mounted) return;
+      _showToast(
+        'Location access approved for ${req.userName} (${req.locationName}).',
+      );
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to approve location request: $e', isError: true);
+    }
+  }
+
+  Future<void> _rejectOrRevokeLocationRequestDialog(
+    LocationAccessRequestRecord req, {
+    required bool isRevoke,
+  }) async {
+    final reasonCtrl = TextEditingController(
+      text: isRevoke
+          ? 'Exact location access revoked by Administrator.'
+          : 'Request declined by Administrator.',
+    );
+    final title =
+        isRevoke ? 'Revoke Exact Location Access' : 'Reject Location Request';
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                isRevoke
+                    ? 'Revoking access immediately prevents ${req.userName} from retrieving or viewing the exact Latitude & Longitude of ${req.locationName}.'
+                    : 'Reject this exact coordinate request from ${req.userName} for ${req.locationName}?',
+                style: const TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Admin Response / Reason',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isRevoke
+                  ? const Color(0xFF475569)
+                  : const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(isRevoke ? 'Confirm Revoke' : 'Confirm Reject'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true) return;
+
+    try {
+      await _service.reviewLocationAccessRequest(
+        requestId: req.id,
+        action: isRevoke ? 'Revoke' : 'Reject',
+        adminResponse: reason.isEmpty ? null : reason,
+      );
+      if (!mounted) return;
+      _showToast(
+        isRevoke
+            ? 'Coordinate permission revoked for ${req.userName}.'
+            : 'Location request rejected for ${req.userName}.',
+      );
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to update location request: $e', isError: true);
+    }
+  }
+
+  Future<void> _showLocationRequestDetailsDialog(
+      LocationAccessRequestRecord req) async {
+    final coordFuture = _service.fetchExactCoordinatesForAdmin(req.locationKey);
+    await _showLtrDialog<void>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Location Access Request Details'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _kvLine('Request ID', req.id),
+                _kvLine('Customer / User', req.userName),
+                _kvLine('User ID', req.userId),
+                if (req.userEmail.isNotEmpty)
+                  _kvLine('Customer Email', req.userEmail),
+                _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
+                _kvLine('Requested Location', req.locationName),
+                _kvLine(
+                  'Region / District',
+                  req.region.isEmpty ? 'Unspecified' : req.region,
+                ),
+                _kvLine('Location Key', req.locationKey),
+                _kvLine('Requested At', _formatDateTime(req.requestedAt)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 135,
                         child: Text(
-                          req.customerEmail,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          'Status:',
+                          style: TextStyle(
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                      ),
+                      _buildStatusPill(req.status),
+                    ],
+                  ),
+                ),
+                if (req.requestNotes != null &&
+                    req.requestNotes!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Customer Request Notes:',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  const SizedBox(height: 4),
+                  SelectableText(req.requestNotes!),
+                ],
+                if (req.adminResponse != null &&
+                    req.adminResponse!.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  _kvLine('Admin Response', req.adminResponse!),
+                ],
+                if (req.reviewedAt != null)
+                  _kvLine('Reviewed At', _formatDateTime(req.reviewedAt!)),
+                const Divider(height: 22),
+                const Text(
+                  'Protected Coordinates (Admin Only View)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                FutureBuilder<({double latitude, double longitude})?>(
+                  future: coordFuture,
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: LinearProgressIndicator(minHeight: 3),
+                      );
+                    }
+                    final coords = snap.data;
+                    if (coords == null) {
+                      return const Text(
+                        'Exact coordinates unavailable in database (ensure migration 003 is applied).',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: _AdminColors.inkMuted,
+                        ),
+                      );
+                    }
+                    return Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF6F1E9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _AdminColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _kvLine(
+                            'Exact Latitude',
+                            coords.latitude.toStringAsFixed(6),
+                          ),
+                          _kvLine(
+                            'Exact Longitude',
+                            coords.longitude.toStringAsFixed(6),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          if (req.status == 'Pending' ||
+              req.status == 'Rejected' ||
+              req.status == 'Revoked')
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF15803D),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _approveLocationRequest(req);
+              },
+              icon: const Icon(Icons.check_circle_outline, size: 18),
+              label: const Text('Approve'),
+            ),
+          if (req.status == 'Pending')
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFB91C1C),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _rejectOrRevokeLocationRequestDialog(req, isRevoke: false);
+              },
+              child: const Text('Reject'),
+            ),
+          if (req.status == 'Approved')
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF475569),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _rejectOrRevokeLocationRequestDialog(req, isRevoke: true);
+              },
+              child: const Text('Revoke Access'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLocationRequestsSection(
+      AdminDashboardSnapshot snapshot, bool isDesktop) {
+    final restrictedMinerals = MineralAccessService.defaultRestrictedMinerals
+        .toList()
+      ..sort();
+
+    final q = _locReqSearchQuery.trim().toLowerCase();
+    final filtered = snapshot.locationRequests.where((r) {
+      if (_locReqStatusFilter != 'All' && r.status != _locReqStatusFilter) {
+        return false;
+      }
+      if (_locReqMineralFilter != 'All' &&
+          r.mineralKey != _locReqMineralFilter) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final matches = r.id.toLowerCase().contains(q) ||
+            r.userName.toLowerCase().contains(q) ||
+            r.userId.toLowerCase().contains(q) ||
+            r.userEmail.toLowerCase().contains(q) ||
+            r.mineralKey.toLowerCase().contains(q) ||
+            _mineralDisplay(r.mineralKey).toLowerCase().contains(q) ||
+            r.locationName.toLowerCase().contains(q) ||
+            r.region.toLowerCase().contains(q);
+        if (!matches) return false;
+      }
+      return true;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (snapshot.locationSchemaMissing)
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFFCD34D)),
+            ),
+            child: const Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: Color(0xFFB45309)),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Supabase migration 003_mineral_location_access_system.sql is not yet applied to the live database. Execute it in Supabase SQL Editor to enable exact coordinate requests & approval storage.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF92400E),
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        _buildSurfaceCard(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Mineral Location Access Requests',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
                             color: _AdminColors.ink,
                           ),
                         ),
                       ),
+                      _buildSectionCountBadge(filtered.length, 'request'),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: isDesktop ? 310 : double.infinity,
+                        child: TextField(
+                          controller: _locReqSearchController,
+                          onChanged: (v) =>
+                              setState(() => _locReqSearchQuery = v),
+                          decoration: InputDecoration(
+                            hintText:
+                                'Search request ID, customer, mineral, or location...',
+                            prefixIcon:
+                                const Icon(Icons.search_rounded, size: 20),
+                            suffixIcon: _locReqSearchQuery.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(Icons.clear, size: 18),
+                                    onPressed: () {
+                                      _locReqSearchController.clear();
+                                      setState(() => _locReqSearchQuery = '');
+                                    },
+                                  )
+                                : null,
+                          ),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 175,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _locReqStatusFilter,
+                          isExpanded: true,
+                          isDense: true,
+                          decoration: const InputDecoration(labelText: 'Status'),
+                          items: const [
+                            DropdownMenuItem(
+                              value: 'All',
+                              child: Text('All Statuses',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Pending',
+                              child: Text('Pending',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Approved',
+                              child: Text('Approved',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Rejected',
+                              child: Text('Rejected',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Revoked',
+                              child: Text('Revoked',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _locReqStatusFilter = v ?? 'All'),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 245,
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _locReqMineralFilter,
+                          isExpanded: true,
+                          isDense: true,
+                          decoration:
+                              const InputDecoration(labelText: 'Mineral'),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'All',
+                              child: Text('All 11 Minerals',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            ...restrictedMinerals.map(
+                              (k) => DropdownMenuItem(
+                                value: k,
+                                child: Text(
+                                  _mineralDisplay(k),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) => setState(
+                              () => _locReqMineralFilter = v ?? 'All'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: _AdminColors.border),
+            if (filtered.isEmpty)
+              _buildEmptyState(
+                icon: Icons.pin_drop_outlined,
+                title: 'No Location Access Requests Found',
+                subtitle: _locReqSearchQuery.isNotEmpty ||
+                        _locReqStatusFilter != 'All' ||
+                        _locReqMineralFilter != 'All'
+                    ? 'Try clearing your search or filter criteria.'
+                    : 'Customer requests for exact Latitude & Longitude of the 11 Minerals will appear here automatically.',
+              )
+            else if (isDesktop)
+              _buildLocationRequestsDesktopTable(filtered)
+            else
+              _buildLocationRequestsMobileList(filtered),
+          ],
+        ),
+        const SizedBox(height: 20),
+        _buildLocationLogsCard(snapshot.locationLogs),
+      ],
+    );
+  }
+
+  String _shortUuid(String id) {
+    if (id.length <= 12) return id;
+    return '${id.substring(0, 8)}...';
+  }
+
+  Widget _buildLocationRequestsDesktopTable(
+      List<LocationAccessRequestRecord> requests) {
+    return _buildResponsiveDataTable(
+      controller: _locReqHorizontalCtrl,
+      child: DataTable(
+        columnSpacing: 16,
+        horizontalMargin: 18,
+        headingRowHeight: 46,
+        dividerThickness: 0.8,
+        headingRowColor: WidgetStateProperty.all(_AdminColors.surfaceWarm),
+        dataRowMinHeight: 68,
+        dataRowMaxHeight: 112,
+        columns: const [
+          DataColumn(label: Text('REQUEST ID', style: _thStyle)),
+          DataColumn(label: Text('CUSTOMER / USER', style: _thStyle)),
+          DataColumn(label: Text('MINERAL', style: _thStyle)),
+          DataColumn(label: Text('REQUESTED LOCATION', style: _thStyle)),
+          DataColumn(label: Text('REQUESTED AT', style: _thStyle)),
+          DataColumn(label: Text('STATUS', style: _thStyle)),
+          DataColumn(label: Text('ACTIONS', style: _thStyle)),
+        ],
+        rows: requests.map((req) {
+          return DataRow(
+            cells: [
+              DataCell(
+                Tooltip(
+                  message: req.id,
+                  child: Text(
+                    _shortUuid(req.id),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                      color: _AdminColors.inkMuted,
                     ),
-                  ],
+                  ),
                 ),
               ),
               DataCell(
-                SizedBox(
-                  width: 205,
-                  child: _buildMineralChips(req.mineralKeys, maxCompact: 3),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 210),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        req.userName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13,
+                          color: _AdminColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Tooltip(
+                        message: req.userId,
+                        child: Text(
+                          'ID: ${_shortUuid(req.userId)}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: _AdminColors.inkSubtle,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              DataCell(_buildMineralChips([req.mineralKey], maxCompact: 1)),
+              DataCell(
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 210),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        req.locationName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'NotoKufi',
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12.5,
+                          color: _AdminColors.ink,
+                        ),
+                      ),
+                      if (req.region.isNotEmpty)
+                        Text(
+                          req.region,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontFamily: 'NotoKufi',
+                            fontSize: 11,
+                            color: _AdminColors.inkSubtle,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               DataCell(
@@ -2405,57 +2099,43 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               DataCell(_buildStatusPill(req.status)),
               DataCell(
-                activePk != null
-                    ? _buildPasskeyTokenBadge(activePk.passkeyHint,
-                        isActive: true)
-                    : Text(
-                        req.passkeys.isNotEmpty
-                            ? req.passkeys.first.effectiveStatus
-                            : 'Not Issued',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: _AdminColors.inkSubtle,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-              ),
-              DataCell(
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _buildTableActionIcon(
-                      tooltip: 'View Details',
+                      tooltip: 'View Request Details',
                       icon: Icons.visibility_outlined,
-                      color: _AdminColors.inkMuted,
-                      onPressed: () => _showRequestDetailsDialog(req),
+                      color: const Color(0xFF334155),
+                      onPressed: () => _showLocationRequestDetailsDialog(req),
                     ),
-                    if (req.status != 'Approved')
+                    if (req.status == 'Pending' ||
+                        req.status == 'Rejected' ||
+                        req.status == 'Revoked')
                       _buildTableActionIcon(
                         tooltip: 'Approve Request',
                         icon: Icons.check_circle_outline,
                         color: const Color(0xFF15803D),
-                        onPressed: () => _approveRequest(req),
-                      ),
-                    if (req.status != 'Rejected')
-                      _buildTableActionIcon(
-                        tooltip: 'Issue / Generate Passkey',
-                        icon: Icons.vpn_key_outlined,
-                        color: _AdminColors.bronze,
-                        onPressed: () => _issuePasskeyDialog(req),
+                        onPressed: () => _approveLocationRequest(req),
                       ),
                     if (req.status == 'Pending')
                       _buildTableActionIcon(
                         tooltip: 'Reject Request',
                         icon: Icons.cancel_outlined,
-                        color: const Color(0xFFB3261E),
-                        onPressed: () => _rejectRequestDialog(req),
-                      )
-                    else if (req.status == 'Approved')
+                        color: const Color(0xFFB91C1C),
+                        onPressed: () => _rejectOrRevokeLocationRequestDialog(
+                          req,
+                          isRevoke: false,
+                        ),
+                      ),
+                    if (req.status == 'Approved')
                       _buildTableActionIcon(
                         tooltip: 'Revoke Access',
                         icon: Icons.block_rounded,
-                        color: const Color(0xFFB3261E),
-                        onPressed: () => _revokeRequestAccessDialog(req),
+                        color: const Color(0xFF475569),
+                        onPressed: () => _rejectOrRevokeLocationRequestDialog(
+                          req,
+                          isRevoke: true,
+                        ),
                       ),
                   ],
                 ),
@@ -2467,7 +2147,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildRequestsMobileList(List<MineralAccessRequestRecord> requests) {
+  Widget _buildLocationRequestsMobileList(
+      List<LocationAccessRequestRecord> requests) {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -2476,8 +2157,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           const Divider(height: 1, color: _AdminColors.border),
       itemBuilder: (context, index) {
         final req = requests[index];
-        final activePk = req.activePasskey;
-
         return Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -2485,110 +2164,93 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 15,
-                    backgroundColor: _AdminColors.champagne,
-                    child: Text(
-                      req.customerEmail.isNotEmpty
-                          ? req.customerEmail[0].toUpperCase()
-                          : '?',
-                      style: const TextStyle(
-                        color: _AdminColors.bronzeDeep,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      req.customerEmail,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14.5,
-                        color: _AdminColors.ink,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          req.userName,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14.5,
+                            color: _AdminColors.ink,
+                          ),
+                        ),
+                        Text(
+                          'Req: ${_shortUuid(req.id)}  •  User: ${_shortUuid(req.userId)}',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: _AdminColors.inkSubtle,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   _buildStatusPill(req.status),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              _buildMineralChips([req.mineralKey], maxCompact: 1),
+              const SizedBox(height: 6),
               Text(
-                'Selected Minerals (${req.mineralKeys.length})',
+                'Location: ${req.locationName}${req.region.isNotEmpty ? ' (${req.region})' : ''}',
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _AdminColors.inkMuted,
+                  fontFamily: 'NotoKufi',
+                  fontSize: 12.5,
+                  color: _AdminColors.ink,
                 ),
               ),
-              const SizedBox(height: 6),
-              _buildMineralChips(req.mineralKeys, maxCompact: 11),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 'Requested: ${_formatDateTime(req.requestedAt)}',
                 style: const TextStyle(
-                    fontSize: 12, color: _AdminColors.inkSubtle),
-              ),
-              if (activePk != null) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    _buildPasskeyTokenBadge(activePk.passkeyHint,
-                        isActive: true),
-                    Text(
-                      'Expires ${_formatDateTime(activePk.expiresAt)}',
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        color: Color(0xFF15803D),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                  fontSize: 12,
+                  color: _AdminColors.inkSubtle,
                 ),
-              ],
-              const SizedBox(height: 12),
+              ),
+              const SizedBox(height: 10),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  OutlinedButton(
-                    onPressed: () => _showRequestDetailsDialog(req),
-                    child: const Text('Details'),
+                  OutlinedButton.icon(
+                    onPressed: () => _showLocationRequestDetailsDialog(req),
+                    icon: const Icon(Icons.visibility_outlined, size: 16),
+                    label: const Text('Details'),
                   ),
-                  if (req.status != 'Approved')
-                    ElevatedButton(
-                      onPressed: () => _approveRequest(req),
-                      child: const Text('Approve'),
-                    ),
-                  if (req.status != 'Rejected')
+                  if (req.status == 'Pending' ||
+                      req.status == 'Rejected' ||
+                      req.status == 'Revoked')
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF1F6E43),
+                        backgroundColor: const Color(0xFF15803D),
                         foregroundColor: Colors.white,
                       ),
-                      onPressed: () => _issuePasskeyDialog(req),
-                      icon: const Icon(Icons.vpn_key, size: 16),
-                      label: const Text('Passkey'),
+                      onPressed: () => _approveLocationRequest(req),
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: const Text('Approve'),
                     ),
                   if (req.status == 'Pending')
-                    TextButton(
-                      onPressed: () => _rejectRequestDialog(req),
-                      child: const Text(
-                        'Reject',
-                        style: TextStyle(color: Color(0xFFB91C1C)),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB91C1C),
                       ),
-                    )
-                  else if (req.status == 'Approved')
-                    TextButton(
-                      onPressed: () => _revokeRequestAccessDialog(req),
-                      child: const Text(
-                        'Revoke',
-                        style: TextStyle(color: Color(0xFFB91C1C)),
+                      onPressed: () => _rejectOrRevokeLocationRequestDialog(
+                        req,
+                        isRevoke: false,
                       ),
+                      child: const Text('Reject'),
+                    ),
+                  if (req.status == 'Approved')
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFF475569),
+                      ),
+                      onPressed: () => _rejectOrRevokeLocationRequestDialog(
+                        req,
+                        isRevoke: true,
+                      ),
+                      child: const Text('Revoke'),
                     ),
                 ],
               ),
@@ -2599,16 +2261,115 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Widget _buildLocationLogsCard(List<LocationAccessLogRecord> logs) {
+    return _buildSurfaceCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+          child: Row(
+            children: [
+              const Icon(Icons.history_rounded,
+                  size: 19, color: _AdminColors.bronzeDeep),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Coordinate Access & Approval Audit Log',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                    color: _AdminColors.ink,
+                  ),
+                ),
+              ),
+              _buildSectionCountBadge(logs.length, 'event'),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: _AdminColors.border),
+        if (logs.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'No location request approvals, rejections, revocations, or coordinate access events recorded yet.',
+              style: TextStyle(fontSize: 13, color: _AdminColors.inkMuted),
+            ),
+          )
+        else
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: logs.length > 25 ? 25 : logs.length,
+            separatorBuilder: (_, __) =>
+                const Divider(height: 1, color: _AdminColors.border),
+            itemBuilder: (context, index) {
+              final log = logs[index];
+              return ListTile(
+                dense: true,
+                leading: _buildStatusPill(_eventToStatusLabel(log.action)),
+                title: Text(
+                  '${log.mineralKey} — ${log.locationKey} (${log.action})',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: _AdminColors.ink,
+                  ),
+                ),
+                subtitle: Text(
+                  '${log.userName.isNotEmpty ? log.userName : 'User'}${log.userEmail.isNotEmpty ? ' (${log.userEmail})' : ''}${(log.userId ?? '').isNotEmpty ? ' • ID: ${_shortUuid(log.userId!)}' : ''}',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: _AdminColors.inkMuted,
+                  ),
+                ),
+                trailing: Text(
+                  _formatDateTime(log.createdAt),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: _AdminColors.inkSubtle,
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  String _eventToStatusLabel(String action) {
+    final normalized = action.toLowerCase();
+    if (normalized.contains('denied') || normalized.contains('reject')) {
+      return 'Rejected';
+    }
+    if (normalized.contains('revok')) {
+      return 'Revoked';
+    }
+    if (normalized.contains('approv') ||
+        normalized.contains('view') ||
+        normalized.contains('coordinates_accessed')) {
+      return 'Approved';
+    }
+    return 'Pending';
+  }
+
   // ---------------------------------------------------------------------------
-  // Section 1: Issued Passkeys
+  // Section 1: Coordinate Audit Log Tab
   // ---------------------------------------------------------------------------
 
-  Widget _buildPasskeysSection(
-      AdminDashboardSnapshot snapshot, bool isDesktop) {
-    final filtered = snapshot.passkeys.where((pk) {
-      if (_passkeyStatusFilter != 'All' &&
-          pk.effectiveStatus != _passkeyStatusFilter) {
+  Widget _buildLocationAuditLogTabSection(AdminDashboardSnapshot snapshot) {
+    final q = _logSearchQuery.trim().toLowerCase();
+    final filtered = snapshot.locationLogs.where((log) {
+      if (_logActionFilter != 'All' && log.action != _logActionFilter) {
         return false;
+      }
+      if (q.isNotEmpty) {
+        final match = log.mineralKey.toLowerCase().contains(q) ||
+            _mineralDisplay(log.mineralKey).toLowerCase().contains(q) ||
+            log.locationKey.toLowerCase().contains(q) ||
+            log.userName.toLowerCase().contains(q) ||
+            log.userEmail.toLowerCase().contains(q) ||
+            (log.userId ?? '').toLowerCase().contains(q) ||
+            log.action.toLowerCase().contains(q);
+        if (!match) return false;
       }
       return true;
     }).toList();
@@ -2617,63 +2378,91 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
-            runSpacing: 12,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 10,
-                runSpacing: 8,
+              Row(
                 children: [
-                  Container(
-                    width: 32,
-                    height: 32,
-                    decoration: BoxDecoration(
-                      color: _AdminColors.champagne,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(
-                        color: _AdminColors.gold.withValues(alpha: 0.45),
+                  const Expanded(
+                    child: Text(
+                      'Coordinate Access & Approval Audit Log',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: _AdminColors.ink,
                       ),
                     ),
-                    child: const Icon(
-                      Icons.vpn_key_rounded,
-                      size: 16,
-                      color: _AdminColors.bronze,
-                    ),
                   ),
-                  const Text(
-                    'Issued Passkeys (Hashed in Database)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: _AdminColors.ink,
-                    ),
-                  ),
-                  _buildSectionCountBadge(filtered.length, 'passkey'),
+                  _buildSectionCountBadge(filtered.length, 'event'),
                 ],
               ),
-              SizedBox(
-                width: 175,
-                child: DropdownButtonFormField<String>(
-                  initialValue: _passkeyStatusFilter,
-                  isExpanded: true,
-                  isDense: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Passkey Status',
-                    fillColor: _AdminColors.surface,
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 310,
+                    child: TextField(
+                      controller: _logSearchController,
+                      onChanged: (v) => setState(() => _logSearchQuery = v),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search mineral, location key, user, or email...',
+                        prefixIcon:
+                            const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: _logSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _logSearchController.clear();
+                                  setState(() => _logSearchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
                   ),
-                  items: const [
-                    DropdownMenuItem(value: 'All', child: Text('All')),
-                    DropdownMenuItem(value: 'Active', child: Text('Active')),
-                    DropdownMenuItem(value: 'Revoked', child: Text('Revoked')),
-                    DropdownMenuItem(value: 'Expired', child: Text('Expired')),
-                  ],
-                  onChanged: (v) =>
-                      setState(() => _passkeyStatusFilter = v ?? 'All'),
-                ),
+                  SizedBox(
+                    width: 230,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _logActionFilter,
+                      isExpanded: true,
+                      isDense: true,
+                      decoration: const InputDecoration(labelText: 'Event Action'),
+                      items: const [
+                        DropdownMenuItem(value: 'All', child: Text('All Events')),
+                        DropdownMenuItem(
+                          value: 'REQUEST_SUBMITTED',
+                          child: Text('REQUEST_SUBMITTED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'APPROVED',
+                          child: Text('APPROVED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'REJECTED',
+                          child: Text('REJECTED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'REVOKED',
+                          child: Text('REVOKED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'COORDINATES_ACCESSED',
+                          child: Text('COORDINATES_ACCESSED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'ACCESS_DENIED',
+                          child: Text('ACCESS_DENIED'),
+                        ),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _logActionFilter = v ?? 'All'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -2681,247 +2470,64 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         const Divider(height: 1, color: _AdminColors.border),
         if (filtered.isEmpty)
           _buildEmptyState(
-            icon: Icons.vpn_key_off_outlined,
-            title: 'No Passkeys Found',
+            icon: Icons.history_rounded,
+            title: 'No Audit Events Recorded',
             subtitle:
-                'Approve a request and issue a passkey to manage issued credentials here.',
+                'Requests, admin approvals, rejections, revocations, and authorized coordinate lookups will appear here automatically.',
           )
-        else if (isDesktop)
-          _buildPasskeysDesktopTable(filtered)
         else
-          _buildPasskeysMobileList(filtered),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: filtered.length,
+            separatorBuilder: (_, __) =>
+                const Divider(height: 1, color: _AdminColors.border),
+            itemBuilder: (context, index) {
+              final log = filtered[index];
+              return ListTile(
+                dense: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                leading: _buildStatusPill(_eventToStatusLabel(log.action)),
+                title: Text(
+                  '${_mineralDisplay(log.mineralKey)} — ${log.locationKey} (${log.action})',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: _AdminColors.ink,
+                  ),
+                ),
+                subtitle: Text(
+                  '${log.userName.isNotEmpty ? log.userName : 'User'}${log.userEmail.isNotEmpty ? ' (${log.userEmail})' : ''}${(log.userId ?? '').isNotEmpty ? ' • ID: ${_shortUuid(log.userId!)}' : ''}',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _AdminColors.inkMuted,
+                  ),
+                ),
+                trailing: Text(
+                  _formatDateTime(log.createdAt),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: _AdminColors.inkSubtle,
+                  ),
+                ),
+              );
+            },
+          ),
       ],
     );
   }
 
-  Widget _buildPasskeysDesktopTable(List<IssuedPasskeyRecord> passkeys) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: _buildResponsiveDataTable(
-        controller: _passkeysHorizontalCtrl,
-        child: DataTable(
-          columnSpacing: 14,
-          horizontalMargin: 20,
-          headingRowHeight: 46,
-          dividerThickness: 0.8,
-          headingRowColor: WidgetStateProperty.all(const Color(0xFFF7F3EC)),
-          dataRowMinHeight: 66,
-          dataRowMaxHeight: 112,
-          columns: const [
-            DataColumn(label: Text('PASSKEY HINT', style: _thStyle)),
-            DataColumn(label: Text('CUSTOMER EMAIL', style: _thStyle)),
-            DataColumn(label: Text('AUTHORIZED MINERALS', style: _thStyle)),
-            DataColumn(label: Text('STATUS', style: _thStyle)),
-            DataColumn(label: Text('ISSUED AT', style: _thStyle)),
-            DataColumn(label: Text('EXPIRES AT', style: _thStyle)),
-            DataColumn(label: Text('USES', style: _thStyle)),
-            DataColumn(label: Text('ACTION', style: _thStyle)),
-          ],
-          rows: passkeys.map((pk) {
-            return DataRow(
-              cells: [
-                DataCell(
-                  _buildPasskeyTokenBadge(
-                    pk.passkeyHint,
-                    isActive: pk.isEffectiveActive,
-                  ),
-                ),
-                DataCell(
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 165),
-                    child: Tooltip(
-                      message: pk.customerEmail,
-                      child: Text(
-                        pk.customerEmail,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: _AdminColors.ink,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                DataCell(
-                  SizedBox(
-                    width: 185,
-                    child: _buildMineralChips(pk.mineralKeys, maxCompact: 3),
-                  ),
-                ),
-                DataCell(_buildStatusPill(pk.effectiveStatus)),
-                DataCell(
-                  Text(
-                    _formatDateTime(pk.issuedAt),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: _AdminColors.inkMuted,
-                    ),
-                  ),
-                ),
-                DataCell(
-                  Text(
-                    _formatDateTime(pk.expiresAt),
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: _AdminColors.inkMuted,
-                    ),
-                  ),
-                ),
-                DataCell(
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF6F1E9),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: _AdminColors.border),
-                    ),
-                    child: Text(
-                      '${pk.useCount}',
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
-                        color: _AdminColors.ink,
-                      ),
-                    ),
-                  ),
-                ),
-                DataCell(
-                  pk.isEffectiveActive
-                      ? TextButton.icon(
-                          style: TextButton.styleFrom(
-                            backgroundColor: const Color(0xFFFDECEC),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 7),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              side: const BorderSide(color: Color(0xFFF5BDBD)),
-                            ),
-                          ),
-                          onPressed: () => _revokeSinglePasskey(pk),
-                          icon: const Icon(Icons.block,
-                              size: 14, color: Color(0xFFB91C1C)),
-                          label: const Text(
-                            'Revoke',
-                            style: TextStyle(
-                              color: Color(0xFFB91C1C),
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        )
-                      : const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            '—',
-                            style: TextStyle(color: _AdminColors.inkSubtle),
-                          ),
-                        ),
-                ),
-              ],
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPasskeysMobileList(List<IssuedPasskeyRecord> passkeys) {
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: passkeys.length,
-      separatorBuilder: (_, __) =>
-          const Divider(height: 1, color: _AdminColors.border),
-      itemBuilder: (context, index) {
-        final pk = passkeys[index];
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      pk.customerEmail,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14.5,
-                        color: _AdminColors.ink,
-                      ),
-                    ),
-                  ),
-                  _buildStatusPill(pk.effectiveStatus),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _buildPasskeyTokenBadge(
-                    pk.passkeyHint,
-                    isActive: pk.isEffectiveActive,
-                  ),
-                  Text(
-                    'Uses: ${pk.useCount}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: _AdminColors.inkMuted,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Authorized Minerals (${pk.mineralKeys.length})',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: _AdminColors.inkMuted,
-                ),
-              ),
-              const SizedBox(height: 6),
-              _buildMineralChips(pk.mineralKeys, maxCompact: 11),
-              const SizedBox(height: 8),
-              Text(
-                'Issued: ${_formatDateTime(pk.issuedAt)}  •  Expires: ${_formatDateTime(pk.expiresAt)}',
-                style: const TextStyle(
-                    fontSize: 12, color: _AdminColors.inkSubtle),
-              ),
-              if (pk.isEffectiveActive) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFB91C1C),
-                    side: const BorderSide(color: Color(0xFFFCA5A5)),
-                    backgroundColor: const Color(0xFFFEF2F2),
-                  ),
-                  onPressed: () => _revokeSinglePasskey(pk),
-                  icon: const Icon(Icons.block, size: 16),
-                  label: const Text('Revoke Passkey'),
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   // ---------------------------------------------------------------------------
-  // Section 2: Restricted Minerals (11)
+  // Section 2: Protected Minerals (11)
   // ---------------------------------------------------------------------------
 
   Widget _buildRestrictedMineralsSection(AdminDashboardSnapshot snapshot) {
     final restricted =
         snapshot.minerals.where((m) => m.isRestricted).toList();
+    final mineralKeys = restricted.isNotEmpty
+        ? restricted.map((m) => m.mineralKey).toList()
+        : (MineralAccessService.defaultRestrictedMinerals.toList()..sort());
 
     return _buildSurfaceCard(
       children: [
@@ -2929,21 +2535,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
           child: Row(
             children: [
-              Expanded(
+              const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Protected Strategic Minerals',
+                    Text(
+                      'Protected Coordinates — 11 Strategic Minerals',
                       style: TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
                         color: _AdminColors.ink,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    const Text(
-                      'Normal customers cannot view these minerals directly without an approved server-verified passkey.',
+                    SizedBox(height: 3),
+                    Text(
+                      'Customers can open and explore these 11 minerals freely on the map, while exact Latitude & Longitude require Admin location approval.',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: _AdminColors.inkMuted,
@@ -2953,7 +2559,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              _buildSectionCountBadge(restricted.length, 'mineral'),
+              _buildSectionCountBadge(mineralKeys.length, 'mineral'),
             ],
           ),
         ),
@@ -2970,15 +2576,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               return Wrap(
                 spacing: spacing,
                 runSpacing: spacing,
-                children: restricted.map((m) {
-                  final reqCount = snapshot.requests
-                      .where((r) => r.mineralKeys.contains(m.mineralKey))
-                      .length;
-                  final pendingCount = snapshot.requests
-                      .where((r) =>
-                          r.mineralKeys.contains(m.mineralKey) &&
-                          r.status == 'Pending')
-                      .length;
+                children: mineralKeys.map((mineralKey) {
+                  final locReqs = snapshot.locationRequests
+                      .where((r) => r.mineralKey == mineralKey)
+                      .toList();
+                  final reqCount = locReqs.length;
+                  final approvedCount =
+                      locReqs.where((r) => r.status == 'Approved').length;
+                  final pendingCount =
+                      locReqs.where((r) => r.status == 'Pending').length;
 
                   return Container(
                     width: cardWidth,
@@ -3005,7 +2611,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 ),
                               ),
                               child: const Icon(
-                                Icons.lock_outline_rounded,
+                                Icons.pin_drop_outlined,
                                 size: 17,
                                 color: _AdminColors.bronze,
                               ),
@@ -3013,7 +2619,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                m.displayLabel,
+                                _mineralDisplay(mineralKey),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -3032,7 +2638,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Requests: $reqCount',
+                              'Requests: $reqCount  •  Approved: $approvedCount',
                               style: const TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -3044,12 +2650,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   horizontal: 8, vertical: 2),
                               decoration: BoxDecoration(
                                 color: pendingCount > 0
-                                    ? const Color(0xFFFEF3C7)
+                                    ? const Color(0xFFFFF7ED)
                                     : _AdminColors.surface,
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: pendingCount > 0
-                                      ? const Color(0xFFFDE68A)
+                                      ? const Color(0xFFFDBA74)
                                       : _AdminColors.border,
                                 ),
                               ),
@@ -3059,7 +2665,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: pendingCount > 0
-                                      ? const Color(0xFFB45309)
+                                      ? const Color(0xFFC2410C)
                                       : _AdminColors.inkSubtle,
                                 ),
                               ),
@@ -3097,11 +2703,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       }
     }
     return MineralAccessService.formatMineralKeyFallback(mineralKey);
-  }
-
-  String _mineralsSummary(List<String> keys) {
-    if (keys.isEmpty) return 'None';
-    return keys.map(_mineralDisplay).join(', ');
   }
 
   Widget _buildMineralChips(List<String> keys, {int maxCompact = 3}) {
@@ -3178,20 +2779,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         border = const Color(0xFFA7F3D0);
         break;
       case 'Rejected':
-      case 'Revoked':
         fg = const Color(0xFFB91C1C);
         bg = const Color(0xFFFEF2F2);
         border = const Color(0xFFFECACA);
         break;
+      case 'Revoked':
       case 'Expired':
         fg = const Color(0xFF475569);
         bg = const Color(0xFFF1F5F9);
         border = const Color(0xFFCBD5E1);
         break;
       default:
-        fg = const Color(0xFFB45309);
-        bg = const Color(0xFFFFFBEB);
-        border = const Color(0xFFFDE68A);
+        fg = const Color(0xFFC2410C);
+        bg = const Color(0xFFFFF7ED);
+        border = const Color(0xFFFDBA74);
     }
 
     return Container(

@@ -52,7 +52,9 @@ class MineralAccessService {
     RestrictedMineralOption(
         mineralKey: 'Sandstone', nameEn: 'Sandstone', nameAr: 'الحجر الرملي'),
     RestrictedMineralOption(
-        mineralKey: 'SilicaSand', nameEn: 'Silica Sand', nameAr: 'رمل السيليكا'),
+        mineralKey: 'SilicaSand',
+        nameEn: 'Silica Sand',
+        nameAr: 'رمل السيليكا'),
     RestrictedMineralOption(
         mineralKey: 'Aluminium', nameEn: 'Aluminum', nameAr: 'الألومنيوم'),
     RestrictedMineralOption(
@@ -587,27 +589,43 @@ class MineralAccessService {
             'mineral_key, name_en, name_ar, button_label_ar, is_restricted, sort_order')
         .order('sort_order', ascending: true);
 
-    final requestRows = await _client
-        .from('mineral_access_requests')
-        .select(
-          'id, customer_email, mineral_key, status, requested_at, reviewed_at, reviewed_by, admin_notes, rejection_reason',
-        )
-        .order('requested_at', ascending: false);
+    List<LocationAccessRequestRecord> locationRequests = const [];
+    List<LocationAccessLogRecord> locationLogs = const [];
+    bool locationSchemaMissing = false;
+    try {
+      final locReqRows = await _client
+          .from('mineral_location_access_requests')
+          .select(
+            'id, user_id, user_name, user_email, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+          )
+          .order('requested_at', ascending: false);
+      locationRequests = locReqRows
+          .map((r) => LocationAccessRequestRecord.fromJson(
+              Map<String, dynamic>.from(r)))
+          .toList();
 
-    final requestItemRows = await _client
-        .from('mineral_access_request_items')
-        .select('request_id, mineral_key');
-
-    final passkeyRows = await _client
-        .from('mineral_passkeys')
-        .select(
-          'id, request_id, mineral_key, customer_email, passkey_hint, status, issued_at, expires_at, revoked_at, revoke_reason, last_used_at, use_count',
-        )
-        .order('issued_at', ascending: false);
-
-    final passkeyMineralRows = await _client
-        .from('mineral_passkey_minerals')
-        .select('passkey_id, mineral_key');
+      final locLogRows = await _client
+          .from('mineral_location_access_logs')
+          .select(
+            'id, request_id, user_id, user_name, user_email, mineral_key, location_key, action, created_at',
+          )
+          .order('created_at', ascending: false)
+          .limit(100);
+      locationLogs = locLogRows
+          .map((r) =>
+              LocationAccessLogRecord.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST205' ||
+          e.code == '42P01' ||
+          e.message.contains('Could not find the')) {
+        locationSchemaMissing = true;
+      } else {
+        debugPrint('location access fetch warning: $e');
+      }
+    } catch (e) {
+      debugPrint('location access fetch warning: $e');
+    }
 
     final mineralsMap = <String, MineralCatalogItem>{};
     for (final r in mineralsRows) {
@@ -615,97 +633,29 @@ class MineralAccessService {
       mineralsMap[item.mineralKey] = item;
     }
 
-    final itemsByRequest = <String, List<String>>{};
-    for (final r in requestItemRows) {
-      final reqId = r['request_id']?.toString() ?? '';
-      final mKey = r['mineral_key']?.toString() ?? '';
-      if (reqId.isNotEmpty && mKey.isNotEmpty) {
-        itemsByRequest.putIfAbsent(reqId, () => []).add(mKey);
-      }
-    }
-
-    final mineralsByPasskey = <String, List<String>>{};
-    for (final r in passkeyMineralRows) {
-      final pkId = r['passkey_id']?.toString() ?? '';
-      final mKey = r['mineral_key']?.toString() ?? '';
-      if (pkId.isNotEmpty && mKey.isNotEmpty) {
-        mineralsByPasskey.putIfAbsent(pkId, () => []).add(mKey);
-      }
-    }
-
-    int sortMineralKeys(String a, String b) {
-      final sa = mineralsMap[a]?.sortOrder ?? 999;
-      final sb = mineralsMap[b]?.sortOrder ?? 999;
-      return sa.compareTo(sb);
-    }
-
-    final passkeys = <IssuedPasskeyRecord>[];
-    final passkeysByRequest = <String, List<IssuedPasskeyRecord>>{};
-    for (final r in passkeyRows) {
-      final map = Map<String, dynamic>.from(r);
-      final pkId = map['id']?.toString() ?? '';
-      final fallbackKey = map['mineral_key']?.toString() ?? '';
-      final keys = List<String>.from(mineralsByPasskey[pkId] ?? const []);
-      if (keys.isEmpty && fallbackKey.isNotEmpty) {
-        keys.add(fallbackKey);
-      }
-      keys.sort(sortMineralKeys);
-      final pk = IssuedPasskeyRecord.fromJson(map, mineralKeys: keys);
-      passkeys.add(pk);
-      passkeysByRequest.putIfAbsent(pk.requestId, () => []).add(pk);
-    }
-
-    final requests = <MineralAccessRequestRecord>[];
-    for (final r in requestRows) {
-      final map = Map<String, dynamic>.from(r);
-      final reqId = map['id']?.toString() ?? '';
-      final fallbackKey = map['mineral_key']?.toString() ?? '';
-      final keys = List<String>.from(itemsByRequest[reqId] ?? const []);
-      if (keys.isEmpty && fallbackKey.isNotEmpty) {
-        keys.add(fallbackKey);
-      }
-      keys.sort(sortMineralKeys);
-      requests.add(
-        MineralAccessRequestRecord.fromJson(
-          map,
-          mineralKeys: keys,
-          passkeys: passkeysByRequest[reqId] ?? const [],
-        ),
-      );
-    }
-
     return AdminDashboardSnapshot(
       minerals: mineralsMap.values.toList(),
-      requests: requests,
-      passkeys: passkeys,
+      requests: const [],
+      passkeys: const [],
+      locationRequests: locationRequests,
+      locationLogs: locationLogs,
+      locationSchemaMissing: locationSchemaMissing,
     );
   }
 
   RealtimeChannel subscribeToAdminUpdates(VoidCallback onChanged) {
-    final channel = _client.channel('admin-mineral-access-live');
+    final channel = _client.channel('admin-location-access-live');
     channel
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
-          table: 'mineral_access_requests',
+          table: 'mineral_location_access_requests',
           callback: (_) => onChanged(),
         )
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',
-          table: 'mineral_access_request_items',
-          callback: (_) => onChanged(),
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'mineral_passkeys',
-          callback: (_) => onChanged(),
-        )
-        .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'mineral_passkey_minerals',
+          table: 'mineral_location_access_logs',
           callback: (_) => onChanged(),
         )
         .subscribe();
@@ -735,7 +685,8 @@ class MineralAccessService {
     );
     final data = Map<String, dynamic>.from(response as Map);
     if (data['success'] != true) {
-      throw Exception(data['message']?.toString() ?? 'Failed to update request.');
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to update request.');
     }
   }
 
@@ -750,14 +701,16 @@ class MineralAccessService {
       params: {
         'p_request_id': requestId,
         'p_expires_in_days': expiresInDays,
-        if (expiresAt != null) 'p_expires_at': expiresAt.toUtc().toIso8601String(),
+        if (expiresAt != null)
+          'p_expires_at': expiresAt.toUtc().toIso8601String(),
         if (customPasskey != null && customPasskey.trim().isNotEmpty)
           'p_custom_passkey': customPasskey.trim(),
       },
     );
     final data = Map<String, dynamic>.from(response as Map);
     if (data['success'] != true) {
-      throw Exception(data['message']?.toString() ?? 'Failed to issue passkey.');
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to issue passkey.');
     }
     final keys = (data['mineral_keys'] as List<dynamic>?)
             ?.map((e) => e.toString())
@@ -786,7 +739,8 @@ class MineralAccessService {
     );
     final data = Map<String, dynamic>.from(response as Map);
     if (data['success'] != true) {
-      throw Exception(data['message']?.toString() ?? 'Failed to revoke passkey.');
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to revoke passkey.');
     }
   }
 
@@ -803,7 +757,287 @@ class MineralAccessService {
     );
     final data = Map<String, dynamic>.from(response as Map);
     if (data['success'] != true) {
-      throw Exception(data['message']?.toString() ?? 'Failed to revoke access.');
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to revoke access.');
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11 Minerals — Exact Location (Latitude & Longitude) Access Control APIs
+  // ---------------------------------------------------------------------------
+
+  Stream<AuthState> get onAuthStateChanged => _client.auth.onAuthStateChange;
+
+  String get currentUserDisplayName {
+    final user = _client.auth.currentUser;
+    if (user == null) return '';
+    final metaName = user.userMetadata?['full_name']?.toString().trim() ?? '';
+    if (metaName.isNotEmpty) return metaName;
+    final email = user.email ?? '';
+    if (email.contains('@')) return email.split('@').first;
+    return 'Customer';
+  }
+
+  Future<CustomerAuthResult> signInCustomer({
+    required String email,
+    required String password,
+  }) async {
+    final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty || !emailRegex.hasMatch(cleanEmail)) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Please enter a valid email address.',
+      );
+    }
+    if (password.isEmpty) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Password is required.',
+      );
+    }
+    try {
+      await _client.auth.signInWithPassword(
+        email: cleanEmail,
+        password: password,
+      );
+      return const CustomerAuthResult(
+        success: true,
+        message: 'Signed in successfully.',
+      );
+    } on AuthException catch (e) {
+      return CustomerAuthResult(success: false, message: e.message);
+    } catch (e) {
+      return CustomerAuthResult(success: false, message: e.toString());
+    }
+  }
+
+  Future<CustomerAuthResult> signUpCustomer({
+    required String fullName,
+    required String email,
+    required String password,
+  }) async {
+    final cleanName = fullName.trim();
+    final cleanEmail = email.trim();
+    if (cleanName.length < 2) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Full name must be at least 2 characters.',
+      );
+    }
+    if (cleanEmail.isEmpty || !emailRegex.hasMatch(cleanEmail)) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Please enter a valid email address.',
+      );
+    }
+    if (password.length < 6) {
+      return const CustomerAuthResult(
+        success: false,
+        message: 'Password must be at least 6 characters.',
+      );
+    }
+    try {
+      final res = await _client.auth.signUp(
+        email: cleanEmail,
+        password: password,
+        data: {'full_name': cleanName},
+      );
+      if (res.session == null) {
+        return const CustomerAuthResult(
+          success: true,
+          requiresEmailConfirmation: true,
+          message:
+              'Account created! Please check your email inbox to confirm your address, then sign in.',
+        );
+      }
+      return const CustomerAuthResult(
+        success: true,
+        message: 'Account created and signed in.',
+      );
+    } on AuthException catch (e) {
+      return CustomerAuthResult(success: false, message: e.message);
+    } catch (e) {
+      return CustomerAuthResult(success: false, message: e.toString());
+    }
+  }
+
+  Future<void> signOutCustomer() async {
+    try {
+      await _client.auth.signOut();
+    } catch (_) {}
+  }
+
+  /// Queries server-side authorization for a restricted mineral location.
+  /// Returns exact Latitude & Longitude ONLY when authenticated & Approved.
+  Future<LocationAccessCoordinateResult> getLocationAccessAndCoordinates(
+    String locationKey,
+  ) async {
+    try {
+      final response = await _client.rpc(
+        'get_location_access_and_coordinates',
+        params: {'p_location_key': locationKey},
+      );
+      final data = Map<String, dynamic>.from(response as Map);
+      final authorized = data['authorized'] == true;
+      return LocationAccessCoordinateResult(
+        authorized: authorized,
+        status: data['status']?.toString() ?? 'NotRequested',
+        locationKey: data['location_key']?.toString() ?? locationKey,
+        requestId: data['request_id']?.toString(),
+        requestedAt: DateTime.tryParse(data['requested_at']?.toString() ?? ''),
+        reviewedAt: DateTime.tryParse(data['reviewed_at']?.toString() ?? ''),
+        adminResponse: data['admin_response']?.toString(),
+        exactLatitude:
+            authorized ? (data['exact_latitude'] as num?)?.toDouble() : null,
+        exactLongitude:
+            authorized ? (data['exact_longitude'] as num?)?.toDouble() : null,
+      );
+    } on PostgrestException catch (e) {
+      final missing = e.code == 'PGRST202' ||
+          e.code == 'PGRST205' ||
+          e.code == '42883' ||
+          e.message.contains('Could not find the');
+      return LocationAccessCoordinateResult(
+        authorized: false,
+        status: missing ? 'SchemaMissing' : 'Error',
+        locationKey: locationKey,
+        errorMessage: _friendlyBackendError(e),
+        schemaMissing: missing,
+      );
+    } catch (e) {
+      return LocationAccessCoordinateResult(
+        authorized: false,
+        status: 'Error',
+        locationKey: locationKey,
+        errorMessage: e.toString(),
+      );
+    }
+  }
+
+  Future<LocationAccessSubmitResult> submitLocationAccessRequest({
+    required String locationKey,
+    String? userName,
+    String? notes,
+  }) async {
+    if (_client.auth.currentUser == null) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'AUTH_REQUIRED',
+        status: 'Unauthenticated',
+        message: 'Please sign in before submitting a location access request.',
+      );
+    }
+    try {
+      final response = await _client.rpc(
+        'submit_location_access_request',
+        params: {
+          'p_location_key': locationKey,
+          if (userName != null && userName.trim().isNotEmpty)
+            'p_user_name': userName.trim(),
+          if (notes != null && notes.trim().isNotEmpty) 'p_notes': notes.trim(),
+        },
+      );
+      final data = Map<String, dynamic>.from(response as Map);
+      return LocationAccessSubmitResult(
+        success: data['success'] == true,
+        code: data['code']?.toString() ?? 'UNKNOWN',
+        status: data['status']?.toString() ?? 'Pending',
+        message: data['message']?.toString() ?? '',
+        requestId: data['request_id']?.toString(),
+      );
+    } on PostgrestException catch (e) {
+      return LocationAccessSubmitResult(
+        success: false,
+        code: e.code ?? 'POSTGREST_ERROR',
+        status: 'Error',
+        message: _friendlyBackendError(e),
+      );
+    } catch (e) {
+      return LocationAccessSubmitResult(
+        success: false,
+        code: 'NETWORK_ERROR',
+        status: 'Error',
+        message: 'Failed to submit request: $e',
+      );
+    }
+  }
+
+  Future<List<LocationAccessRequestRecord>>
+      fetchMyLocationAccessRequests() async {
+    final user = _client.auth.currentUser;
+    if (user == null) return const [];
+
+    final rows = await _client
+        .from('mineral_location_access_requests')
+        .select(
+          'id, user_id, user_name, user_email, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+        )
+        .eq('user_id', user.id)
+        .order('requested_at', ascending: false);
+
+    return rows
+        .map((r) =>
+            LocationAccessRequestRecord.fromJson(Map<String, dynamic>.from(r)))
+        .toList();
+  }
+
+  RealtimeChannel? subscribeToMyLocationRequests(VoidCallback onChanged) {
+    final user = _client.auth.currentUser;
+    if (user == null) return null;
+    final channel = _client.channel('my-location-requests-${user.id}');
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'mineral_location_access_requests',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'user_id',
+            value: user.id,
+          ),
+          callback: (_) => onChanged(),
+        )
+        .subscribe();
+    return channel;
+  }
+
+  Future<void> reviewLocationAccessRequest({
+    required String requestId,
+    required String action,
+    String? adminResponse,
+  }) async {
+    final response = await _client.rpc(
+      'admin_review_location_access_request',
+      params: {
+        'p_request_id': requestId,
+        'p_action': action,
+        'p_admin_response': adminResponse,
+      },
+    );
+    final data = Map<String, dynamic>.from(response as Map);
+    if (data['success'] != true) {
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to update location request.');
+    }
+  }
+
+  Future<({double latitude, double longitude})?> fetchExactCoordinatesForAdmin(
+    String locationKey,
+  ) async {
+    if (!await isCurrentUserAdmin()) return null;
+    try {
+      final row = await _client
+          .from('restricted_mineral_exact_coordinates')
+          .select('exact_latitude, exact_longitude')
+          .eq('location_key', locationKey)
+          .maybeSingle();
+      if (row == null) return null;
+      return (
+        latitude: (row['exact_latitude'] as num).toDouble(),
+        longitude: (row['exact_longitude'] as num).toDouble(),
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -1066,11 +1300,17 @@ class AdminDashboardSnapshot {
   final List<MineralCatalogItem> minerals;
   final List<MineralAccessRequestRecord> requests;
   final List<IssuedPasskeyRecord> passkeys;
+  final List<LocationAccessRequestRecord> locationRequests;
+  final List<LocationAccessLogRecord> locationLogs;
+  final bool locationSchemaMissing;
 
   const AdminDashboardSnapshot({
     required this.minerals,
     required this.requests,
     required this.passkeys,
+    this.locationRequests = const [],
+    this.locationLogs = const [],
+    this.locationSchemaMissing = false,
   });
 
   int get totalRequests => requests.length;
@@ -1082,6 +1322,157 @@ class AdminDashboardSnapshot {
       requests.where((r) => r.status == 'Rejected').length;
   int get activePasskeysCount =>
       passkeys.where((p) => p.isEffectiveActive).length;
+  int get pendingLocationRequests =>
+      locationRequests.where((r) => r.status == 'Pending').length;
+}
+
+class CustomerAuthResult {
+  final bool success;
+  final String message;
+  final bool requiresEmailConfirmation;
+
+  const CustomerAuthResult({
+    required this.success,
+    required this.message,
+    this.requiresEmailConfirmation = false,
+  });
+}
+
+class LocationAccessCoordinateResult {
+  final bool authorized;
+  final String status;
+  final String locationKey;
+  final String? requestId;
+  final DateTime? requestedAt;
+  final DateTime? reviewedAt;
+  final String? adminResponse;
+  final double? exactLatitude;
+  final double? exactLongitude;
+  final String? errorMessage;
+  final bool schemaMissing;
+
+  const LocationAccessCoordinateResult({
+    required this.authorized,
+    required this.status,
+    required this.locationKey,
+    this.requestId,
+    this.requestedAt,
+    this.reviewedAt,
+    this.adminResponse,
+    this.exactLatitude,
+    this.exactLongitude,
+    this.errorMessage,
+    this.schemaMissing = false,
+  });
+}
+
+class LocationAccessSubmitResult {
+  final bool success;
+  final String code;
+  final String status;
+  final String message;
+  final String? requestId;
+
+  const LocationAccessSubmitResult({
+    required this.success,
+    required this.code,
+    required this.status,
+    required this.message,
+    this.requestId,
+  });
+}
+
+class LocationAccessRequestRecord {
+  final String id;
+  final String userId;
+  final String userName;
+  final String userEmail;
+  final String mineralKey;
+  final String locationKey;
+  final String locationName;
+  final String region;
+  final String? requestNotes;
+  final String status;
+  final String? adminResponse;
+  final DateTime requestedAt;
+  final DateTime? reviewedAt;
+  final String? reviewedBy;
+
+  const LocationAccessRequestRecord({
+    required this.id,
+    required this.userId,
+    required this.userName,
+    required this.userEmail,
+    required this.mineralKey,
+    required this.locationKey,
+    required this.locationName,
+    required this.region,
+    this.requestNotes,
+    required this.status,
+    this.adminResponse,
+    required this.requestedAt,
+    this.reviewedAt,
+    this.reviewedBy,
+  });
+
+  factory LocationAccessRequestRecord.fromJson(Map<String, dynamic> json) {
+    return LocationAccessRequestRecord(
+      id: json['id']?.toString() ?? '',
+      userId: json['user_id']?.toString() ?? '',
+      userName: json['user_name']?.toString() ?? '',
+      userEmail: json['user_email']?.toString() ?? '',
+      mineralKey: json['mineral_key']?.toString() ?? '',
+      locationKey: json['location_key']?.toString() ?? '',
+      locationName: json['location_name']?.toString() ?? '',
+      region: json['region']?.toString() ?? '',
+      requestNotes: json['request_notes']?.toString(),
+      status: json['status']?.toString() ?? 'Pending',
+      adminResponse: json['admin_response']?.toString(),
+      requestedAt: DateTime.tryParse(json['requested_at']?.toString() ?? '') ??
+          DateTime.now().toUtc(),
+      reviewedAt: DateTime.tryParse(json['reviewed_at']?.toString() ?? ''),
+      reviewedBy: json['reviewed_by']?.toString(),
+    );
+  }
+}
+
+class LocationAccessLogRecord {
+  final String id;
+  final String? requestId;
+  final String? userId;
+  final String userName;
+  final String userEmail;
+  final String mineralKey;
+  final String locationKey;
+  final String action;
+  final DateTime createdAt;
+
+  const LocationAccessLogRecord({
+    required this.id,
+    this.requestId,
+    this.userId,
+    required this.userName,
+    required this.userEmail,
+    required this.mineralKey,
+    required this.locationKey,
+    required this.action,
+    required this.createdAt,
+  });
+
+  factory LocationAccessLogRecord.fromJson(Map<String, dynamic> json) {
+    return LocationAccessLogRecord(
+      id: json['id']?.toString() ?? '',
+      requestId: json['request_id']?.toString(),
+      userId: json['user_id']?.toString(),
+      userName: json['user_name']?.toString() ?? '',
+      userEmail: json['user_email']?.toString() ?? '',
+      mineralKey: json['mineral_key']?.toString() ?? '',
+      locationKey: json['location_key']?.toString() ?? '',
+      action: json['action']?.toString() ?? '',
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now().toUtc(),
+    );
+  }
 }
 
 class IssuedPasskeyResponse {

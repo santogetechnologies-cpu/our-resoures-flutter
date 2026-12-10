@@ -9,7 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/widgets/map_shell.dart';
 import '../../core/dialogs/app_popup_dialog.dart';
 import '../../core/dialogs/pdf_viewer_dialog.dart';
-import 'restricted_mineral_dialog.dart';
+import 'mineral_location_dialogs.dart';
 
 class MaterialLocation {
   final double latitude;
@@ -18,6 +18,8 @@ class MaterialLocation {
   final String nameAr;
   final String region;
   final String locationName;
+  final String locationKey;
+  final bool isRestrictedLocation;
 
   MaterialLocation({
     required this.latitude,
@@ -26,6 +28,8 @@ class MaterialLocation {
     required this.nameAr,
     required this.region,
     required this.locationName,
+    this.locationKey = '',
+    this.isRestrictedLocation = false,
   });
 }
 
@@ -460,29 +464,52 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     await _loadExcelData();
   }
 
-  Future<void> _clearMapMarkers() async {
-    if (kIsWeb && _mapController != null) {
-      _mapController!.clearWebMarkers();
-    } else if (_mapController?.pointAnnotationManager != null) {
-      await _mapController!.pointAnnotationManager!.deleteAll();
-      _annotationMaterialMap.clear();
+  bool _isRestricted11Mineral(MaterialLocation loc) {
+    return loc.isRestrictedLocation ||
+        MineralAccessService.defaultRestrictedMinerals.contains(loc.nameEn) ||
+        MineralAccessService.instance.isRestricted(loc.nameEn);
+  }
+
+  String _mineralDisplayFull(String metalKey) {
+    final info = _mineralsData[metalKey];
+    if (info != null && info.nameAr.isNotEmpty) {
+      final cleanAr = info.nameAr
+          .replaceAll(
+            RegExp(r'\s*' + RegExp.escape(info.nameEn) + r'\s*',
+                caseSensitive: false),
+            ' ',
+          )
+          .trim();
+      return cleanAr.isNotEmpty
+          ? '$cleanAr (${info.nameEn})'
+          : info.nameEn;
     }
+    final ar = _metalButtonLabels[metalKey];
+    if (ar != null && ar.isNotEmpty) {
+      return '$ar ($metalKey)';
+    }
+    return metalKey;
   }
 
   Future<void> _loadExcelData() async {
     setState(() => _isLoading = true);
     try {
-      final String jsonString = await rootBundle.loadString(AppAssets.materialsJson);
+      final String jsonString =
+          await rootBundle.loadString(AppAssets.materialsJson);
       final List<dynamic> rawList = jsonDecode(jsonString);
 
       final List<MaterialLocation> list = rawList.map((item) {
+        final nameEn = item['nameEn']?.toString() ?? '';
         return MaterialLocation(
           latitude: (item['lat'] as num).toDouble(),
           longitude: (item['lon'] as num).toDouble(),
-          nameEn: item['nameEn']?.toString() ?? '',
+          nameEn: nameEn,
           nameAr: item['nameAr']?.toString() ?? '',
           region: item['region']?.toString() ?? '',
           locationName: item['loc']?.toString() ?? '',
+          locationKey: item['locationKey']?.toString() ?? '',
+          isRestrictedLocation: item['isExactHidden'] == true ||
+              MineralAccessService.defaultRestrictedMinerals.contains(nameEn),
         );
       }).toList();
 
@@ -491,9 +518,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
           _allLocations = list;
           _isLoading = false;
         });
-        if (_mapController != null) {
-          _onMetalSelected('Feldspar', showPopup: false);
-        }
       }
     } catch (e) {
       if (mounted) {
@@ -502,69 +526,85 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     }
   }
 
+  void _onMarkerTapped(MaterialLocation loc, MaterialInfoData? fallbackInfo) {
+    final info = _mineralsData[loc.nameEn] ?? fallbackInfo;
+    if (_isRestricted11Mineral(loc)) {
+      final resolvedKey = loc.locationKey.isNotEmpty
+          ? loc.locationKey
+          : '${loc.nameEn}|${loc.region}|${loc.locationName}|0';
+      MineralLocationPopupDialog.show(
+        context,
+        mineralKey: loc.nameEn,
+        mineralDisplayName: _mineralDisplayFull(loc.nameEn),
+        mineralShortDescription: info?.description ?? '',
+        photoAsset: info?.photoAsset,
+        iconAsset: info?.iconAsset ?? AppAssets.mineralIcon(loc.nameEn),
+        locationKey: resolvedKey,
+        locationName: loc.locationName,
+        region: loc.region,
+        onCenterExactLocation: (lat, lng) {
+          _mapController?.flyTo(
+            latitude: lat,
+            longitude: lng,
+            zoom: 10.5,
+          );
+        },
+      );
+      return;
+    }
+
+    AppPopupDialog.show(
+      context,
+      title: loc.nameAr.isNotEmpty
+          ? loc.nameAr
+          : (info?.nameAr ?? loc.nameEn),
+      description: 'الموقع: ${loc.locationName}\n'
+          'المنطقة الإدارية: ${loc.region}\n'
+          'خط الطول شرقاً: ${loc.longitude}\n'
+          'خط العرض شمالاً: ${loc.latitude}',
+    );
+  }
+
   Future<void> _onMetalSelected(String metalEn, {bool showPopup = true}) async {
     if (_allLocations.isEmpty) {
       await _loadExcelData();
     }
 
     final info = _mineralsData[metalEn];
-    UnlockedMineralSession? unlockedSession;
-
-    // Enforce restriction for the 11 strategic minerals at both UI & backend
-    if (MineralAccessService.instance.isRestricted(metalEn)) {
-      unlockedSession =
-          await MineralAccessService.instance.revalidateSessionAccess(metalEn);
-
-      if (!mounted) return;
-
-      if (unlockedSession == null) {
-        await _clearMapMarkers();
-        if (!showPopup) return;
-
-        unlockedSession = await RestrictedMineralDialog.show(
-          context,
-          mineralKey: metalEn,
-          mineralTitleAr: info?.nameAr ?? metalEn,
-          mineralLabelAr: _metalButtonLabels[metalEn] ?? metalEn,
-        );
-
-        if (!mounted) return;
-        setState(() {});
-        if (unlockedSession == null) return;
-      }
-    }
+    final isStrategic11 =
+        MineralAccessService.defaultRestrictedMinerals.contains(metalEn) ||
+            MineralAccessService.instance.isRestricted(metalEn);
 
     // Filter locations for this metal
-    final filtered = _allLocations.where(
-      (m) => m.nameEn.toLowerCase() == metalEn.toLowerCase(),
-    ).toList();
+    final filtered = _allLocations
+        .where((m) => m.nameEn.toLowerCase() == metalEn.toLowerCase())
+        .toList();
 
     if (kIsWeb && _mapController != null) {
       final iconPath = info?.iconAsset ?? AppAssets.mineralIcon(metalEn);
-      final webUrl = iconPath.startsWith('assets/') ? 'assets/$iconPath' : iconPath;
+      final webUrl =
+          iconPath.startsWith('assets/') ? 'assets/$iconPath' : iconPath;
 
-      final batchList = filtered.map((loc) => {
-        'id': '${loc.latitude}_${loc.longitude}',
-        'lat': loc.latitude,
-        'lng': loc.longitude,
-        'iconUrl': webUrl,
-      }).toList();
-
-      final locMap = {
-        for (final loc in filtered) '${loc.latitude}_${loc.longitude}': loc
-      };
+      final batchList = <Map<String, dynamic>>[];
+      final locMap = <String, MaterialLocation>{};
+      for (int i = 0; i < filtered.length; i++) {
+        final loc = filtered[i];
+        final id = loc.locationKey.isNotEmpty
+            ? loc.locationKey
+            : '${metalEn}_${i}_${loc.latitude}_${loc.longitude}';
+        locMap[id] = loc;
+        batchList.add({
+          'id': id,
+          'lat': loc.latitude,
+          'lng': loc.longitude,
+          'iconUrl': webUrl,
+        });
+      }
 
       _mapController!.setWebMarkersBatch(jsonEncode(batchList), (markerId) {
         final loc = locMap[markerId];
-        if (loc != null) {
-          AppPopupDialog.show(
-            context,
-            title: loc.nameAr.isNotEmpty ? loc.nameAr : (info?.nameAr ?? metalEn),
-            description: 'الموقع: ${loc.locationName}\n'
-                'المنطقة الإدارية: ${loc.region}\n'
-                'خط الطول شرقاً: ${loc.longitude}\n'
-                'خط العرض شمالاً: ${loc.latitude}',
-          );
+        if (loc != null && mounted) {
+          _onMarkerTapped(loc, info);
         }
       });
     } else if (_mapController?.pointAnnotationManager != null) {
@@ -601,15 +641,8 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         manager.addOnPointAnnotationClickListener(
           AppPointAnnotationClickListener((annotation) {
             final loc = _annotationMaterialMap[annotation.id];
-            if (loc != null) {
-              AppPopupDialog.show(
-                context,
-                title: loc.nameAr.isNotEmpty ? loc.nameAr : (info?.nameAr ?? metalEn),
-                description: 'الموقع: ${loc.locationName}\n'
-                    'المنطقة الإدارية: ${loc.region}\n'
-                    'خط الطول شرقاً: ${loc.longitude}\n'
-                    'خط العرض شمالاً: ${loc.latitude}',
-              );
+            if (loc != null && mounted) {
+              _onMarkerTapped(loc, info);
             }
           }),
         );
@@ -618,23 +651,17 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       }
     }
 
-    // Show specimen popup dialog matching Android popup_layout.xml (metalInfoPopUp)
-    final resolvedTitle = unlockedSession?.nameAr.isNotEmpty == true
-        ? unlockedSession!.nameAr
-        : (info?.nameAr ?? '');
-    final resolvedPhoto = unlockedSession?.photoAsset.isNotEmpty == true
-        ? unlockedSession!.photoAsset
-        : info?.photoAsset;
-    final resolvedDesc = unlockedSession?.description.isNotEmpty == true
-        ? unlockedSession!.description
-        : (info?.description ?? '');
-
-    if (showPopup && (info != null || unlockedSession != null)) {
+    // Open mineral specimen overview directly without any passkey restriction.
+    // Exact Latitude & Longitude remain protected behind per-location marker approval.
+    if (showPopup && info != null) {
+      final desc = isStrategic11
+          ? '${info.description}\n\nتنبيه الخصوصية: تم فتح معلومات المعدن ومواقعه العامة على الخريطة دون كلمة مرور. اضغط على أي علامة موقع على الخريطة لطلب الإحداثيات الدقيقة (خط العرض والطول) بعد موافقة الإدارة.'
+          : info.description;
       AppPopupDialog.show(
         context,
-        title: resolvedTitle,
-        imageAsset: resolvedPhoto,
-        description: resolvedDesc,
+        title: info.nameAr,
+        imageAsset: info.photoAsset,
+        description: desc,
       );
     }
 
@@ -706,10 +733,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
 
 
   Widget _buildMetalLayerButton(String key, String arabicLabel) {
-    final isRestricted = MineralAccessService.instance.isRestricted(key);
-    final isUnlocked =
-        isRestricted && MineralAccessService.instance.isSessionUnlockedLocally(key);
-
     return Container(
       width: double.infinity,
       height: 70,
@@ -718,12 +741,12 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         color: AppColors.mainMenuBtnBg,
         borderRadius: BorderRadius.circular(AppColors.borderRadius),
         border: Border.all(
-          color: Colors.white.withOpacity(0.8),
+          color: Colors.white.withValues(alpha: 0.8),
           width: 1.5,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.12),
+            color: Colors.black.withValues(alpha: 0.12),
             blurRadius: 6,
             offset: const Offset(0, 3),
           ),
@@ -734,49 +757,29 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(AppColors.borderRadius),
           onTap: () => _onMetalSelected(key),
-          child: Stack(
-            children: [
-              Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 38),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      arabicLabel,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontFamily: 'NotoKufi',
-                        fontSize: 25,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textBlack,
-                      ),
-                    ),
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  arabicLabel,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: 'NotoKufi',
+                    fontSize: 25,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textBlack,
                   ),
                 ),
               ),
-              if (isRestricted)
-                Positioned(
-                  left: 14,
-                  top: 0,
-                  bottom: 0,
-                  child: Center(
-                    child: Icon(
-                      isUnlocked
-                          ? Icons.lock_open_rounded
-                          : Icons.lock_outline_rounded,
-                      size: 20,
-                      color: isUnlocked
-                          ? const Color(0xFF1F6E43)
-                          : AppColors.solidBrown.withOpacity(0.85),
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+
   @override
   Widget build(BuildContext context) {
     return MapShell(
@@ -786,18 +789,16 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       isLoading: _isLoading,
       onMapCreated: (controller) {
         _mapController = controller;
-        if (_allLocations.isNotEmpty) {
-          _onMetalSelected('Feldspar', showPopup: false);
-        }
       },
       sidebarContent: Column(
         children: [
-          // 1. Top 10 Mining PDF Section Buttons
-          ..._miningPdfSections.map((sec) => _buildMiningPdfButton(sec['title']!, sec['asset']!)),
+          // Top 10 Mining PDF Section Buttons
+          ..._miningPdfSections
+              .map((sec) => _buildMiningPdfButton(sec['title']!, sec['asset']!)),
 
-
-          // 3. All Map Layer Buttons moved down below
-          ..._metalButtonLabels.entries.map((entry) => _buildMetalLayerButton(entry.key, entry.value)),
+          // All Map Layer Buttons moved down below
+          ..._metalButtonLabels.entries
+              .map((entry) => _buildMetalLayerButton(entry.key, entry.value)),
         ],
       ),
     );
