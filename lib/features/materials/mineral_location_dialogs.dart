@@ -494,6 +494,7 @@ class _MineralLocationPopupDialogState
     final nameCtrl = TextEditingController(
       text: _service.currentUserDisplayName,
     );
+    final selectedMinerals = <String>{widget.mineralKey};
     final formKey = GlobalKey<FormState>();
     bool submitting = false;
     String? errorMsg;
@@ -638,11 +639,191 @@ class _MineralLocationPopupDialogState
                                 },
                               ),
                               const SizedBox(height: 12),
+                              // Multi-Mineral Tick Selection
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: const Color(0xFFE0D5C3),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.fromLTRB(
+                                          12, 8, 8, 8),
+                                      decoration: const BoxDecoration(
+                                        color: Color(0xFFF3ECE0),
+                                        borderRadius: BorderRadius.vertical(
+                                          top: Radius.circular(11),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.checklist_rounded,
+                                            size: 17,
+                                            color: AppColors.solidBrown,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Expanded(
+                                            child: Text(
+                                              'Select Minerals (${selectedMinerals.length}/${MineralAccessService.restrictedMineralOptions.length})',
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: Color(0xFF3E2723),
+                                              ),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            style: TextButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 2),
+                                              minimumSize: Size.zero,
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            onPressed: () {
+                                              setModalState(() {
+                                                errorMsg = null;
+                                                if (selectedMinerals.length ==
+                                                    MineralAccessService
+                                                        .restrictedMineralOptions
+                                                        .length) {
+                                                  selectedMinerals
+                                                    ..clear()
+                                                    ..add(widget.mineralKey);
+                                                } else {
+                                                  selectedMinerals.addAll(
+                                                    MineralAccessService
+                                                        .restrictedMineralOptions
+                                                        .map((m) =>
+                                                            m.mineralKey),
+                                                  );
+                                                }
+                                              });
+                                            },
+                                            child: Text(
+                                              selectedMinerals.length ==
+                                                      MineralAccessService
+                                                          .restrictedMineralOptions
+                                                          .length
+                                                  ? 'Reset'
+                                                  : 'Select All 11',
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: AppColors.solidBrown,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    ConstrainedBox(
+                                      constraints:
+                                          const BoxConstraints(maxHeight: 190),
+                                      child: ListView.separated(
+                                        shrinkWrap: true,
+                                        itemCount: MineralAccessService
+                                            .restrictedMineralOptions.length,
+                                        separatorBuilder: (_, __) =>
+                                            const Divider(
+                                          height: 1,
+                                          color: Color(0xFFF1E8D8),
+                                        ),
+                                        itemBuilder: (context, idx) {
+                                          final opt = MineralAccessService
+                                              .restrictedMineralOptions[idx];
+                                          final isChecked = selectedMinerals
+                                              .contains(opt.mineralKey);
+                                          final isCurrent = opt.mineralKey ==
+                                              widget.mineralKey;
+                                          return CheckboxListTile(
+                                            dense: true,
+                                            controlAffinity:
+                                                ListTileControlAffinity
+                                                    .leading,
+                                            activeColor: AppColors.solidBrown,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    horizontal: 8),
+                                            value: isChecked,
+                                            title: Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    opt.displayLabel,
+                                                    style: TextStyle(
+                                                      fontFamily: 'NotoKufi',
+                                                      fontSize: 12.5,
+                                                      fontWeight: isChecked
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w500,
+                                                      color: const Color(
+                                                          0xFF2D241C),
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (isCurrent)
+                                                  Container(
+                                                    padding: const EdgeInsets
+                                                        .symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                          0xFFF3ECE0),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                              8),
+                                                    ),
+                                                    child: const Text(
+                                                      'Current Pin',
+                                                      style: TextStyle(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: AppColors
+                                                            .solidBrown,
+                                                      ),
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                            onChanged: (checked) {
+                                              setModalState(() {
+                                                errorMsg = null;
+                                                if (checked == true) {
+                                                  selectedMinerals
+                                                      .add(opt.mineralKey);
+                                                } else {
+                                                  selectedMinerals
+                                                      .remove(opt.mineralKey);
+                                                }
+                                              });
+                                            },
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 12),
                               TextFormField(
                                 controller: notesCtrl,
                                 maxLines: 2,
                                 decoration: InputDecoration(
-                                  labelText: 'Purpose / Request Note (Optional)',
+                                  labelText: 'Purpose / Request Note *',
                                   hintText:
                                       'Reason for requesting exact coordinates',
                                   prefixIcon: const Icon(Icons.notes_outlined,
@@ -653,6 +834,13 @@ class _MineralLocationPopupDialogState
                                     borderRadius: BorderRadius.circular(10),
                                   ),
                                 ),
+                                validator: (v) {
+                                  final t = (v ?? '').trim();
+                                  if (t.length < 3) {
+                                    return 'Purpose / request note is required (min 3 characters).';
+                                  }
+                                  return null;
+                                },
                               ),
                             ],
                           ),
@@ -699,16 +887,33 @@ class _MineralLocationPopupDialogState
                             if (!(formKey.currentState?.validate() ?? false)) {
                               return;
                             }
+                            if (selectedMinerals.isEmpty) {
+                              setModalState(() {
+                                errorMsg =
+                                    'Please tick at least one mineral to submit a request.';
+                              });
+                              return;
+                            }
                             setModalState(() {
                               submitting = true;
                               errorMsg = null;
                             });
-                            final res = await _service
-                                .submitLocationAccessRequest(
-                              locationKey: widget.locationKey,
-                              userName: nameCtrl.text,
-                              notes: notesCtrl.text,
-                            );
+                            final isSingleCurrent =
+                                selectedMinerals.length == 1 &&
+                                    selectedMinerals.first == widget.mineralKey;
+                            final res = isSingleCurrent
+                                ? await _service.submitLocationAccessRequest(
+                                    locationKey: widget.locationKey,
+                                    userName: nameCtrl.text,
+                                    notes: notesCtrl.text,
+                                  )
+                                : await _service
+                                    .submitMultiMineralLocationRequests(
+                                    primaryLocationKey: widget.locationKey,
+                                    mineralKeys: selectedMinerals.toList(),
+                                    userName: nameCtrl.text,
+                                    notes: notesCtrl.text,
+                                  );
                             if (!ctx.mounted) return;
                             if (res.success ||
                                 res.code == 'DUPLICATE_PENDING' ||
@@ -731,7 +936,9 @@ class _MineralLocationPopupDialogState
                             ),
                           )
                         : const Icon(Icons.send_rounded, size: 17),
-                    label: Text(submitting ? 'Submitting...' : 'Submit Request'),
+                    label: Text(submitting
+                        ? 'Submitting...'
+                        : 'Submit Request (${selectedMinerals.length})'),
                   ),
               ],
             );

@@ -963,6 +963,15 @@ class MineralAccessService {
         message: 'Please sign in before submitting a location access request.',
       );
     }
+    final cleanNotes = (notes ?? '').trim();
+    if (cleanNotes.length < 3) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'NOTES_REQUIRED',
+        status: 'Error',
+        message: 'Purpose / request note is required (min 3 characters).',
+      );
+    }
     try {
       final response = await _client.rpc(
         'submit_location_access_request',
@@ -970,7 +979,7 @@ class MineralAccessService {
           'p_location_key': locationKey,
           if (userName != null && userName.trim().isNotEmpty)
             'p_user_name': userName.trim(),
-          if (notes != null && notes.trim().isNotEmpty) 'p_notes': notes.trim(),
+          'p_notes': cleanNotes,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
@@ -994,6 +1003,78 @@ class MineralAccessService {
         code: 'NETWORK_ERROR',
         status: 'Error',
         message: 'Failed to submit request: $e',
+      );
+    }
+  }
+
+  Future<LocationAccessSubmitResult> submitMultiMineralLocationRequests({
+    required String primaryLocationKey,
+    required List<String> mineralKeys,
+    String? userName,
+    String? notes,
+  }) async {
+    if (_client.auth.currentUser == null) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'AUTH_REQUIRED',
+        status: 'Unauthenticated',
+        message: 'Please sign in before submitting location access requests.',
+      );
+    }
+    final cleanKeys = mineralKeys
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toSet()
+        .toList();
+    if (cleanKeys.isEmpty) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'INVALID_SELECTION',
+        status: 'Error',
+        message: 'Please select at least one mineral to request.',
+      );
+    }
+    final cleanNotes = (notes ?? '').trim();
+    if (cleanNotes.length < 3) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'NOTES_REQUIRED',
+        status: 'Error',
+        message: 'Purpose / request note is required (min 3 characters).',
+      );
+    }
+    try {
+      final response = await _client.rpc(
+        'submit_multi_mineral_location_requests',
+        params: {
+          'p_primary_location_key': primaryLocationKey,
+          'p_mineral_keys': cleanKeys,
+          if (userName != null && userName.trim().isNotEmpty)
+            'p_user_name': userName.trim(),
+          'p_notes': cleanNotes,
+        },
+      );
+      final data = Map<String, dynamic>.from(response as Map);
+      return LocationAccessSubmitResult(
+        success: data['success'] == true,
+        code: data['code']?.toString() ?? 'UNKNOWN',
+        status: data['status']?.toString() ?? 'Pending',
+        message: data['message']?.toString() ?? '',
+        requestId: data['request_id']?.toString(),
+      );
+    } on PostgrestException catch (e) {
+      return LocationAccessSubmitResult(
+        success: false,
+        code: e.code ?? 'POSTGREST_ERROR',
+        status: 'Error',
+        message: _friendlyBackendError(e),
+      );
+    } catch (e) {
+      return LocationAccessSubmitResult(
+        success: false,
+        code: 'NETWORK_ERROR',
+        status: 'Error',
+        message: 'Failed to submit requests: $e',
       );
     }
   }

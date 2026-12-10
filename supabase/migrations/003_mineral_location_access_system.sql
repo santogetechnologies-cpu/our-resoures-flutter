@@ -230,6 +230,14 @@ BEGIN
     );
   END IF;
 
+  IF length(trim(coalesce(p_notes, ''))) < 3 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'NOTES_REQUIRED',
+      'message', 'Purpose / request note is required (min 3 characters).'
+    );
+  END IF;
+
   SELECT * INTO v_loc
   FROM public.restricted_mineral_locations
   WHERE location_key = trim(coalesce(p_location_key, ''));
@@ -528,6 +536,234 @@ $$;
 -- -----------------------------------------------------------------------------
 REVOKE ALL ON FUNCTION public.submit_location_access_request(text, text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.submit_location_access_request(text, text, text) TO authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 5b. RPC: Submit Multiple Mineral Location Requests in One Action
+-- -----------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.submit_multi_mineral_location_requests(text, text[], text, text);
+CREATE OR REPLACE FUNCTION public.submit_multi_mineral_location_requests(
+  p_primary_location_key text,
+  p_mineral_keys text[],
+  p_user_name text DEFAULT NULL,
+  p_notes text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, extensions
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_email text;
+  v_meta_name text;
+  v_meta_mobile text;
+  v_clean_name text;
+  v_primary_loc public.restricted_mineral_locations%ROWTYPE;
+  v_target_loc public.restricted_mineral_locations%ROWTYPE;
+  v_mineral text;
+  v_existing public.mineral_location_access_requests%ROWTYPE;
+  v_created public.mineral_location_access_requests%ROWTYPE;
+  v_created_count integer := 0;
+  v_skipped_count integer := 0;
+  v_created_minerals text[] := ARRAY[]::text[];
+  v_skipped_minerals text[] := ARRAY[]::text[];
+  v_first_id uuid;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'AUTH_REQUIRED',
+      'message', 'Please sign in before requesting exact location access.'
+    );
+  END IF;
+
+  IF p_mineral_keys IS NULL OR array_length(p_mineral_keys, 1) IS NULL THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'INVALID_SELECTION',
+      'message', 'Please tick at least one mineral to request.'
+    );
+  END IF;
+
+  SELECT u.email,
+         coalesce(u.raw_user_meta_data->>'full_name', ''),
+         nullif(trim(coalesce(u.raw_user_meta_data->>'mobile_number', '')), '')
+  INTO v_email, v_meta_name, v_meta_mobile
+  FROM auth.users u
+  WHERE u.id = v_uid;
+
+  v_clean_name := trim(coalesce(nullif(trim(coalesce(p_user_name, '')), ''), v_meta_name, split_part(coalesce(v_email, ''), '@', 1)));
+  IF length(v_clean_name) < 2 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'NAME_REQUIRED',
+      'message', 'Please provide your full name (at least 2 characters).'
+    );
+  END IF;
+
+  IF length(trim(coalesce(p_notes, ''))) < 3 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'NOTES_REQUIRED',
+      'message', 'Purpose / request note is required (min 3 characters).'
+    );
+  END IF;
+
+  SELECT * INTO v_primary_loc
+  FROM public.restricted_mineral_locations
+  WHERE location_key = trim(coalesce(p_primary_location_key, ''));
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'INVALID_LOCATION',
+      'message', 'Primary mineral location was not found.'
+    );
+  END IF;
+
+  FOR v_mineral IN
+    SELECT DISTINCT trim(m)
+    FROM unnest(p_mineral_keys) AS m
+    WHERE trim(m) <> ''
+  LOOP
+    IF v_mineral = v_primary_loc.mineral_key THEN
+      v_target_loc := v_primary_loc;
+    ELSE
+      SELECT * INTO v_target_loc
+      FROM public.restricted_mineral_locations
+      WHERE mineral_key = v_mineral
+        AND region = v_primary_loc.region
+      ORDER BY sort_index ASC
+      LIMIT 1;
+
+      IF NOT FOUND THEN
+        SELECT * INTO v_target_loc
+        FROM public.restricted_mineral_locations
+        WHERE mineral_key = v_mineral
+        ORDER BY sort_index ASC
+        LIMIT 1;
+      END IF;
+    END IF;
+
+    IF v_target_loc.location_key IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    SELECT * INTO v_existing
+    FROM public.mineral_location_access_requests
+    WHERE user_id = v_uid
+      AND location_key = v_target_loc.location_key
+      AND status IN ('Approved', 'Pending')
+    ORDER BY requested_at DESC
+    LIMIT 1;
+
+    IF FOUND THEN
+      v_skipped_count := v_skipped_count + 1;
+      v_skipped_minerals := array_append(v_skipped_minerals, v_mineral);
+      CONTINUE;
+    END IF;
+
+    INSERT INTO public.mineral_location_access_requests (
+      user_id,
+      user_name,
+      user_email,
+      mobile_number,
+      mineral_key,
+      location_key,
+      location_name,
+      region,
+      request_notes,
+      status
+    )
+    VALUES (
+      v_uid,
+      v_clean_name,
+      coalesce(v_email, ''),
+      v_meta_mobile,
+      v_target_loc.mineral_key,
+      v_target_loc.location_key,
+      v_target_loc.location_name,
+      v_target_loc.region,
+      nullif(trim(coalesce(p_notes, '')), ''),
+      'Pending'
+    )
+    RETURNING * INTO v_created;
+
+    IF v_first_id IS NULL THEN
+      v_first_id := v_created.id;
+    END IF;
+
+    v_created_count := v_created_count + 1;
+    v_created_minerals := array_append(v_created_minerals, v_mineral);
+
+    INSERT INTO public.mineral_location_access_logs (
+      request_id,
+      user_id,
+      user_name,
+      user_email,
+      mineral_key,
+      location_key,
+      action,
+      actor_id,
+      details
+    )
+    VALUES (
+      v_created.id,
+      v_uid,
+      v_created.user_name,
+      v_created.user_email,
+      v_created.mineral_key,
+      v_created.location_key,
+      'REQUEST_SUBMITTED',
+      v_uid,
+      jsonb_build_object(
+        'location_name', v_target_loc.location_name,
+        'region', v_target_loc.region,
+        'batch_request', true
+      )
+    );
+  END LOOP;
+
+  IF v_created_count = 0 AND v_skipped_count > 0 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'DUPLICATE_PENDING',
+      'status', 'Pending',
+      'created_count', 0,
+      'skipped_count', v_skipped_count,
+      'message', format('All %s selected mineral(s) already have a pending or approved request.', v_skipped_count)
+    );
+  END IF;
+
+  IF v_created_count = 0 THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'code', 'INVALID_SELECTION',
+      'message', 'No valid locations were found for the selected minerals.'
+    );
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'code', 'CREATED',
+    'status', 'Pending',
+    'request_id', v_first_id,
+    'created_count', v_created_count,
+    'skipped_count', v_skipped_count,
+    'created_minerals', v_created_minerals,
+    'skipped_minerals', v_skipped_minerals,
+    'message', CASE
+      WHEN v_skipped_count > 0 THEN
+        format('Submitted %s exact location request(s) to the administrator (%s already pending/approved skipped).', v_created_count, v_skipped_count)
+      ELSE
+        format('Submitted %s exact location access request(s) to the administrator.', v_created_count)
+    END
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.submit_multi_mineral_location_requests(text, text[], text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_multi_mineral_location_requests(text, text[], text, text) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.get_location_access_and_coordinates(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_location_access_and_coordinates(text) TO anon, authenticated;
