@@ -721,12 +721,6 @@ class _MineralLocationPopupDialogState
     }
   }
 
-  String _shortSummary(String raw) {
-    final clean = raw.replaceAll('\n', ' ').trim();
-    if (clean.length <= 220) return clean;
-    return '${clean.substring(0, 220)}...';
-  }
-
   String _formatDate(DateTime? dt) {
     if (dt == null) return '—';
     return intl.DateFormat('yyyy-MM-dd HH:mm').format(dt.toLocal());
@@ -878,42 +872,19 @@ class _MineralLocationPopupDialogState
                                 ],
                               ),
                               const Divider(height: 18),
-                              _infoRow('Mineral Name', widget.mineralDisplayName),
+                              _infoRow('اسم المعدن', widget.mineralDisplayName),
                               _infoRow(
-                                'Location Name',
+                                'اسم الموقع',
                                 widget.locationName.isNotEmpty
                                     ? widget.locationName
-                                    : 'Unavailable',
+                                    : 'غير متوفر',
                               ),
                               _infoRow(
-                                'District / Region',
+                                'المنطقة الإدارية',
                                 widget.region.isNotEmpty
                                     ? widget.region
-                                    : 'Unavailable',
+                                    : 'غير متوفر',
                               ),
-                              if (widget.mineralShortDescription.isNotEmpty) ...[
-                                const SizedBox(height: 10),
-                                const Text(
-                                  'Mineral Information:',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: Color(0xFF5A4A3A),
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _shortSummary(widget.mineralShortDescription),
-                                  textAlign: TextAlign.right,
-                                  textDirection: TextDirection.rtl,
-                                  style: const TextStyle(
-                                    fontFamily: 'NotoKufi',
-                                    fontSize: 13,
-                                    height: 1.55,
-                                    color: Color(0xFF33281E),
-                                  ),
-                                ),
-                              ],
                             ],
                           ),
                         ),
@@ -1182,8 +1153,10 @@ class _MineralLocationPopupDialogState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Latitude: ••••••••   |   Longitude: ••••••••',
+                  'خط العرض: ••••••••   |   خط الطول: ••••••••',
+                  textDirection: TextDirection.rtl,
                   style: TextStyle(
+                    fontFamily: 'NotoKufi',
                     fontSize: 12.5,
                     fontWeight: FontWeight.bold,
                     color: Color(0xFF5A4A3A),
