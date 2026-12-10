@@ -627,6 +627,28 @@ class MineralAccessService {
       debugPrint('location access fetch warning: $e');
     }
 
+    List<AdminManagedUser> users = const [];
+    bool userSchemaMissing = false;
+    try {
+      final userRpc = await _client.rpc('admin_list_users');
+      final userData = Map<String, dynamic>.from(userRpc as Map);
+      final rawUsers = userData['users'] as List<dynamic>? ?? const [];
+      users = rawUsers
+          .map((r) => AdminManagedUser.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST202' ||
+          e.code == 'PGRST205' ||
+          e.code == '42883' ||
+          e.message.contains('Could not find the')) {
+        userSchemaMissing = true;
+      } else {
+        debugPrint('admin_list_users warning: $e');
+      }
+    } catch (e) {
+      debugPrint('admin_list_users warning: $e');
+    }
+
     final mineralsMap = <String, MineralCatalogItem>{};
     for (final r in mineralsRows) {
       final item = MineralCatalogItem.fromJson(Map<String, dynamic>.from(r));
@@ -640,6 +662,8 @@ class MineralAccessService {
       locationRequests: locationRequests,
       locationLogs: locationLogs,
       locationSchemaMissing: locationSchemaMissing,
+      users: users,
+      userSchemaMissing: userSchemaMissing,
     );
   }
 
@@ -662,6 +686,12 @@ class MineralAccessService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'mineral_location_access_logs',
+          callback: (_) => onChanged(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'admin_users',
           callback: (_) => onChanged(),
         )
         .subscribe((status, error) {
@@ -1123,6 +1153,28 @@ class MineralAccessService {
     return channel;
   }
 
+  Future<void> manageUserAccount({
+    required String targetUserId,
+    required String action,
+    String? fullName,
+    String? mobileNumber,
+  }) async {
+    final response = await _client.rpc(
+      'admin_manage_user',
+      params: {
+        'p_target_user_id': targetUserId,
+        'p_action': action,
+        if (fullName != null) 'p_full_name': fullName.trim(),
+        if (mobileNumber != null) 'p_mobile_number': mobileNumber.trim(),
+      },
+    );
+    final data = Map<String, dynamic>.from(response as Map);
+    if (data['success'] != true) {
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to update user account.');
+    }
+  }
+
   Future<void> reviewLocationAccessRequest({
     required String requestId,
     required String action,
@@ -1418,6 +1470,82 @@ class MineralAccessRequestRecord {
   }
 }
 
+class AdminManagedUser {
+  final String id;
+  final String email;
+  final String fullName;
+  final String mobileNumber;
+  final bool isAdmin;
+  final String? adminRole;
+  final DateTime? emailConfirmedAt;
+  final DateTime? lastSignInAt;
+  final DateTime? bannedUntil;
+  final DateTime createdAt;
+  final int totalRequests;
+  final int pendingRequests;
+  final int approvedRequests;
+  final int rejectedRequests;
+  final int revokedRequests;
+
+  const AdminManagedUser({
+    required this.id,
+    required this.email,
+    required this.fullName,
+    this.mobileNumber = '',
+    this.isAdmin = false,
+    this.adminRole,
+    this.emailConfirmedAt,
+    this.lastSignInAt,
+    this.bannedUntil,
+    required this.createdAt,
+    this.totalRequests = 0,
+    this.pendingRequests = 0,
+    this.approvedRequests = 0,
+    this.rejectedRequests = 0,
+    this.revokedRequests = 0,
+  });
+
+  bool get isEmailConfirmed => emailConfirmedAt != null;
+
+  bool get isSuspended =>
+      bannedUntil != null && bannedUntil!.isAfter(DateTime.now().toUtc());
+
+  String get accountStatusLabel {
+    if (isSuspended) return 'Suspended';
+    if (!isEmailConfirmed) return 'Unverified';
+    return 'Active';
+  }
+
+  String get roleLabel {
+    if (!isAdmin) return 'Customer';
+    if (adminRole == 'super_admin') return 'Super Admin';
+    return 'Admin';
+  }
+
+  factory AdminManagedUser.fromJson(Map<String, dynamic> json) {
+    return AdminManagedUser(
+      id: json['user_id']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      mobileNumber: json['mobile_number']?.toString() ?? '',
+      isAdmin: json['is_admin'] == true,
+      adminRole: json['admin_role']?.toString(),
+      emailConfirmedAt:
+          DateTime.tryParse(json['email_confirmed_at']?.toString() ?? ''),
+      lastSignInAt:
+          DateTime.tryParse(json['last_sign_in_at']?.toString() ?? ''),
+      bannedUntil: DateTime.tryParse(json['banned_until']?.toString() ?? ''),
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now().toUtc(),
+      totalRequests: (json['total_requests'] as num?)?.toInt() ?? 0,
+      pendingRequests: (json['pending_requests'] as num?)?.toInt() ?? 0,
+      approvedRequests: (json['approved_requests'] as num?)?.toInt() ?? 0,
+      rejectedRequests: (json['rejected_requests'] as num?)?.toInt() ?? 0,
+      revokedRequests: (json['revoked_requests'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 class AdminDashboardSnapshot {
   final List<MineralCatalogItem> minerals;
   final List<MineralAccessRequestRecord> requests;
@@ -1425,6 +1553,8 @@ class AdminDashboardSnapshot {
   final List<LocationAccessRequestRecord> locationRequests;
   final List<LocationAccessLogRecord> locationLogs;
   final bool locationSchemaMissing;
+  final List<AdminManagedUser> users;
+  final bool userSchemaMissing;
 
   const AdminDashboardSnapshot({
     required this.minerals,
@@ -1433,6 +1563,8 @@ class AdminDashboardSnapshot {
     this.locationRequests = const [],
     this.locationLogs = const [],
     this.locationSchemaMissing = false,
+    this.users = const [],
+    this.userSchemaMissing = false,
   });
 
   int get totalRequests => requests.length;
@@ -1446,6 +1578,13 @@ class AdminDashboardSnapshot {
       passkeys.where((p) => p.isEffectiveActive).length;
   int get pendingLocationRequests =>
       locationRequests.where((r) => r.status == 'Pending').length;
+  int get totalUsersCount => users.length;
+  int get activeUsersCount =>
+      users.where((u) => !u.isSuspended && u.isEmailConfirmed).length;
+  int get unverifiedUsersCount =>
+      users.where((u) => !u.isSuspended && !u.isEmailConfirmed).length;
+  int get suspendedUsersCount => users.where((u) => u.isSuspended).length;
+  int get adminsCount => users.where((u) => u.isAdmin).length;
 }
 
 class CustomerAuthResult {

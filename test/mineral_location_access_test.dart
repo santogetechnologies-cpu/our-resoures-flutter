@@ -182,6 +182,58 @@ void main() {
 
       expect(snapshot.pendingLocationRequests, 1);
     });
+
+    test('AdminManagedUser.fromJson & snapshot user KPI counts work accurately',
+        () {
+      final activeCustomer = AdminManagedUser.fromJson({
+        'user_id': 'u1',
+        'email': 'customer@example.com',
+        'full_name': 'Faisal',
+        'mobile_number': '+966501112233',
+        'is_admin': false,
+        'email_confirmed_at': '2026-12-01T00:00:00Z',
+        'created_at': '2026-12-01T00:00:00Z',
+        'total_requests': 4,
+        'pending_requests': 1,
+        'approved_requests': 2,
+      });
+      final unverifiedCustomer = AdminManagedUser.fromJson({
+        'user_id': 'u2',
+        'email': 'new@example.com',
+        'full_name': 'Noura',
+        'is_admin': false,
+        'created_at': '2026-12-05T00:00:00Z',
+      });
+      final suspendedAdmin = AdminManagedUser.fromJson({
+        'user_id': 'u3',
+        'email': 'admin2@example.com',
+        'full_name': 'Admin Two',
+        'is_admin': true,
+        'admin_role': 'admin',
+        'email_confirmed_at': '2026-12-01T00:00:00Z',
+        'banned_until': '2099-12-31T23:59:59Z',
+        'created_at': '2026-12-01T00:00:00Z',
+      });
+
+      expect(activeCustomer.accountStatusLabel, 'Active');
+      expect(activeCustomer.roleLabel, 'Customer');
+      expect(activeCustomer.mobileNumber, '+966501112233');
+      expect(unverifiedCustomer.accountStatusLabel, 'Unverified');
+      expect(suspendedAdmin.accountStatusLabel, 'Suspended');
+      expect(suspendedAdmin.roleLabel, 'Admin');
+
+      final snap = AdminDashboardSnapshot(
+        minerals: const [],
+        requests: const [],
+        passkeys: const [],
+        users: [activeCustomer, unverifiedCustomer, suspendedAdmin],
+      );
+      expect(snap.totalUsersCount, 3);
+      expect(snap.activeUsersCount, 1);
+      expect(snap.unverifiedUsersCount, 1);
+      expect(snap.suspendedUsersCount, 1);
+      expect(snap.adminsCount, 1);
+    });
   });
 
   group('Status Pill UI Specification', () {
