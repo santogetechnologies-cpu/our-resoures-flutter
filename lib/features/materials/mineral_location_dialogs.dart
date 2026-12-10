@@ -494,6 +494,8 @@ class _MineralLocationPopupDialogState
     final nameCtrl = TextEditingController(
       text: _service.currentUserDisplayName,
     );
+    final modalScrollCtrl = ScrollController();
+    final mineralsScrollCtrl = ScrollController();
     final selectedMinerals = <String>{widget.mineralKey};
     final formKey = GlobalKey<FormState>();
     bool submitting = false;
@@ -507,8 +509,14 @@ class _MineralLocationPopupDialogState
         child: StatefulBuilder(
           builder: (ctx, setModalState) {
             final currentUser = _service.currentUser;
+            final maxDialogH = MediaQuery.of(ctx).size.height * 0.72;
             return AlertDialog(
               backgroundColor: const Color(0xFFFAF6EE),
+              insetPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 6),
+              contentPadding: const EdgeInsets.fromLTRB(22, 10, 8, 12),
+              actionsPadding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(18),
                 side: BorderSide(
@@ -532,12 +540,36 @@ class _MineralLocationPopupDialogState
                 ],
               ),
               content: SizedBox(
-                width: 450,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+                width: 480,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxDialogH),
+                  child: ScrollbarTheme(
+                    data: ScrollbarThemeData(
+                      thumbColor: WidgetStatePropertyAll(
+                        AppColors.solidBrown.withValues(alpha: 0.45),
+                      ),
+                      trackColor: const WidgetStatePropertyAll(
+                        Color(0xFFEDE2D1),
+                      ),
+                      trackBorderColor: const WidgetStatePropertyAll(
+                        Colors.transparent,
+                      ),
+                      radius: const Radius.circular(8),
+                      thickness: const WidgetStatePropertyAll(6),
+                    ),
+                    child: Scrollbar(
+                      controller: modalScrollCtrl,
+                      thumbVisibility: true,
+                      trackVisibility: true,
+                      interactive: true,
+                      child: SingleChildScrollView(
+                        controller: modalScrollCtrl,
+                        padding:
+                            const EdgeInsets.only(right: 14, top: 2, bottom: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                       Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
@@ -729,90 +761,108 @@ class _MineralLocationPopupDialogState
                                     ),
                                     ConstrainedBox(
                                       constraints:
-                                          const BoxConstraints(maxHeight: 190),
-                                      child: ListView.separated(
-                                        shrinkWrap: true,
-                                        itemCount: MineralAccessService
-                                            .restrictedMineralOptions.length,
-                                        separatorBuilder: (_, __) =>
-                                            const Divider(
-                                          height: 1,
-                                          color: Color(0xFFF1E8D8),
-                                        ),
-                                        itemBuilder: (context, idx) {
-                                          final opt = MineralAccessService
-                                              .restrictedMineralOptions[idx];
-                                          final isChecked = selectedMinerals
-                                              .contains(opt.mineralKey);
-                                          final isCurrent = opt.mineralKey ==
-                                              widget.mineralKey;
-                                          return CheckboxListTile(
-                                            dense: true,
-                                            controlAffinity:
-                                                ListTileControlAffinity
-                                                    .leading,
-                                            activeColor: AppColors.solidBrown,
-                                            contentPadding:
-                                                const EdgeInsets.symmetric(
-                                                    horizontal: 8),
-                                            value: isChecked,
-                                            title: Row(
-                                              children: [
-                                                Expanded(
-                                                  child: Text(
-                                                    opt.displayLabel,
-                                                    style: TextStyle(
-                                                      fontFamily: 'NotoKufi',
-                                                      fontSize: 12.5,
-                                                      fontWeight: isChecked
-                                                          ? FontWeight.w700
-                                                          : FontWeight.w500,
-                                                      color: const Color(
-                                                          0xFF2D241C),
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (isCurrent)
-                                                  Container(
-                                                    padding: const EdgeInsets
-                                                        .symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 2,
-                                                    ),
-                                                    decoration: BoxDecoration(
-                                                      color: const Color(
-                                                          0xFFF3ECE0),
-                                                      borderRadius:
-                                                          BorderRadius.circular(
-                                                              8),
-                                                    ),
-                                                    child: const Text(
-                                                      'Current Pin',
-                                                      style: TextStyle(
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w600,
-                                                        color: AppColors
-                                                            .solidBrown,
+                                          const BoxConstraints(maxHeight: 184),
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                            right: 4, top: 2, bottom: 2),
+                                        child: Scrollbar(
+                                          controller: mineralsScrollCtrl,
+                                          thumbVisibility: true,
+                                          trackVisibility: true,
+                                          interactive: true,
+                                          child: ListView.separated(
+                                            controller: mineralsScrollCtrl,
+                                            shrinkWrap: true,
+                                            padding: const EdgeInsets.only(
+                                                right: 10),
+                                            itemCount: MineralAccessService
+                                                .restrictedMineralOptions
+                                                .length,
+                                            separatorBuilder: (_, __) =>
+                                                const Divider(
+                                              height: 1,
+                                              color: Color(0xFFF1E8D8),
+                                            ),
+                                            itemBuilder: (context, idx) {
+                                              final opt = MineralAccessService
+                                                      .restrictedMineralOptions[
+                                                  idx];
+                                              final isChecked = selectedMinerals
+                                                  .contains(opt.mineralKey);
+                                              final isCurrent = opt.mineralKey ==
+                                                  widget.mineralKey;
+                                              return CheckboxListTile(
+                                                dense: true,
+                                                controlAffinity:
+                                                    ListTileControlAffinity
+                                                        .leading,
+                                                activeColor:
+                                                    AppColors.solidBrown,
+                                                contentPadding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal: 8),
+                                                value: isChecked,
+                                                title: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: Text(
+                                                        opt.displayLabel,
+                                                        style: TextStyle(
+                                                          fontFamily: 'NotoKufi',
+                                                          fontSize: 12.5,
+                                                          fontWeight: isChecked
+                                                              ? FontWeight.w700
+                                                              : FontWeight.w500,
+                                                          color: const Color(
+                                                              0xFF2D241C),
+                                                        ),
                                                       ),
                                                     ),
-                                                  ),
-                                              ],
-                                            ),
-                                            onChanged: (checked) {
-                                              setModalState(() {
-                                                errorMsg = null;
-                                                if (checked == true) {
-                                                  selectedMinerals
-                                                      .add(opt.mineralKey);
-                                                } else {
-                                                  selectedMinerals
-                                                      .remove(opt.mineralKey);
-                                                }
-                                              });
+                                                    if (isCurrent)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: const Color(
+                                                              0xFFF3ECE0),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(8),
+                                                        ),
+                                                        child: const Text(
+                                                          'Current Pin',
+                                                          style: TextStyle(
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: AppColors
+                                                                .solidBrown,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                  ],
+                                                ),
+                                                onChanged: (checked) {
+                                                  setModalState(() {
+                                                    errorMsg = null;
+                                                    if (checked == true) {
+                                                      selectedMinerals
+                                                          .add(opt.mineralKey);
+                                                    } else {
+                                                      selectedMinerals.remove(
+                                                          opt.mineralKey);
+                                                    }
+                                                  });
+                                                },
+                                              );
                                             },
-                                          );
-                                        },
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ],
@@ -863,7 +913,10 @@ class _MineralLocationPopupDialogState
                           ),
                         ),
                       ],
-                    ],
+                        ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -946,6 +999,11 @@ class _MineralLocationPopupDialogState
         ),
       ),
     );
+
+    notesCtrl.dispose();
+    nameCtrl.dispose();
+    modalScrollCtrl.dispose();
+    mineralsScrollCtrl.dispose();
 
     if (submitted != null && mounted) {
       await _loadStatus();
