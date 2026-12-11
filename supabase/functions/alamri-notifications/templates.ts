@@ -125,157 +125,53 @@ function detailsTable(rows: Array<{ label: string; value: string }>): string {
   </table>`;
 }
 
-// 1. New Customer Registration -> Admin
-export function buildCustomerRegisteredAdminEmail(input: {
-  fullName: string;
-  email: string;
-  mobileNumber: string;
-  registeredAt: string;
-  userId: string;
-}): { subject: string; html: string } {
-  const viewUrl = `${ADMIN_URL}?section=users&userId=${encodeURIComponent(input.userId)}`;
-  return {
-    subject: `New Customer Registration Pending Approval — ${input.fullName}`,
-    html: wrapEmailLayout({
-      preheader: `New customer registration from ${input.fullName} (${input.email}) requires administrator review.`,
-      badgeText: "Pending Registration Approval",
-      badgeColor: "#C2410C",
-      badgeBg: "#FFF7ED",
-      badgeBorder: "#FDBA74",
-      title: "New Customer Account Registered",
-      subtitle:
-        "A new customer submitted a registration request and is awaiting administrator approval before accessing protected platform features.",
-      bodyHtml:
-        detailsTable([
-          { label: "Customer Full Name", value: input.fullName },
-          { label: "Email Address", value: input.email },
-          { label: "Phone Number", value: input.mobileNumber || "Not provided" },
-          { label: "Registration Date & Time", value: input.registeredAt },
-          { label: "Customer ID", value: input.userId },
-          { label: "Account Status", value: "Pending Approval" },
-        ]),
-      ctaLabel: "View Customer in Admin Dashboard",
-      ctaUrl: viewUrl,
-    }),
-  };
-}
-
-// 2. Customer Account Verified & Approved -> Customer
-export function buildCustomerApprovedEmail(input: {
-  fullName: string;
-  email: string;
-  approvedAt: string;
-}): { subject: string; html: string } {
-  return {
-    subject: "Your Al-Amri Geo Platform Account Has Been Verified & Approved",
-    html: wrapEmailLayout({
-      preheader: "Your customer account has been verified and approved by an administrator.",
-      badgeText: "Account Verified & Approved",
-      badgeColor: "#15803D",
-      badgeBg: "#ECFDF5",
-      badgeBorder: "#A7F3D0",
-      title: `Account Verified — Welcome, ${input.fullName}`,
-      subtitle:
-        "Your registration on the Al-Amri Interactive Platform has been verified and approved by an administrator.",
-      bodyHtml: `
-        <p style="margin:0 0 12px 0;">
-          Your email address and customer account are now verified. You can sign in with your registered email address to access permitted geospatial modules, request 11 Minerals exact coordinates, and track your approvals online.
-        </p>
-        ${detailsTable([
-          { label: "Account Name", value: input.fullName },
-          { label: "Registered Email", value: input.email },
-          { label: "Verification Status", value: "Verified & Approved" },
-          { label: "Verified At", value: input.approvedAt },
-        ])}
-      `,
-      ctaLabel: "Sign In to Al-Amri Geo Platform",
-      ctaUrl: PLATFORM_URL,
-    }),
-  };
-}
-
-// 3. Customer Account Rejected -> Customer
-export function buildCustomerRejectedEmail(input: {
-  fullName: string;
-  email: string;
-  rejectionReason?: string | null;
-  rejectedAt: string;
-}): { subject: string; html: string } {
-  const reasonBlock = input.rejectionReason?.trim()
-    ? `<div style="margin-top:14px; padding:12px 14px; background-color:#FEF2F2; border:1px solid #FECACA; border-radius:10px; color:#991B1B; font-size:13.5px;">
-        <strong>Administrator Note:</strong><br/>${esc(input.rejectionReason)}
-       </div>`
-    : "";
-
-  return {
-    subject: "Update on Your Al-Amri Geo Platform Registration",
-    html: wrapEmailLayout({
-      preheader: "Your customer registration request could not be approved at this time.",
-      badgeText: "Registration Rejected",
-      badgeColor: "#B91C1C",
-      badgeBg: "#FEF2F2",
-      badgeBorder: "#FECACA",
-      title: "Registration Not Approved",
-      subtitle: `Hello ${input.fullName}, unfortunately your account registration on the Al-Amri Geo Platform was not approved.`,
-      bodyHtml: `
-        <p style="margin:0 0 12px 0;">
-          Access to protected platform modules remains restricted for unapproved accounts. If you believe this was in error, please contact our administrative team.
-        </p>
-        ${detailsTable([
-          { label: "Account Name", value: input.fullName },
-          { label: "Email Address", value: input.email },
-          { label: "Status", value: "Rejected" },
-          { label: "Reviewed At", value: input.rejectedAt },
-        ])}
-        ${reasonBlock}
-      `,
-    }),
-  };
-}
-
-// 4. 11 Minerals Access Requested -> Admin
+// Email 1: New 11 Minerals Access Request -> Admin
 export function buildMineralRequestAdminEmail(input: {
+  requestId: string;
   customerName: string;
   customerEmail: string;
-  customerId: string;
-  mobileNumber?: string;
+  phoneNumber: string;
   requestedAt: string;
   mineralsSummary: string;
   locationsSummary: string;
   notes?: string | null;
 }): { subject: string; html: string } {
+  const reviewUrl = `${ADMIN_URL}?section=requests&requestId=${encodeURIComponent(input.requestId)}`;
   return {
-    subject: `New 11 Minerals Access Request — ${input.customerName}`,
+    subject: "New 11 Minerals Access Request",
     html: wrapEmailLayout({
-      preheader: `${input.customerName} requested 11 Minerals coordinate access.`,
-      badgeText: "11 Minerals Access Request",
+      preheader: `${input.customerName} (${input.customerEmail}) submitted an 11 Minerals access request.`,
+      badgeText: "Pending Admin Review",
       badgeColor: "#C2410C",
       badgeBg: "#FFF7ED",
       badgeBorder: "#FDBA74",
       title: "New 11 Minerals Access Request",
       subtitle:
-        "An approved customer submitted a request to access protected 11 Minerals geographical coordinates. Review and approve in the Admin Dashboard to issue a secure passkey.",
+        "A visitor submitted an access request for protected 11 Minerals geographical coordinates. Review their details in the Admin Dashboard to approve and issue a passkey, or reject.",
       bodyHtml:
         detailsTable([
-          { label: "Customer Name", value: input.customerName },
-          { label: "Customer Email", value: input.customerEmail },
-          { label: "Customer ID", value: input.customerId },
-          { label: "Mobile Number", value: input.mobileNumber || "Not provided" },
+          { label: "Request ID", value: input.requestId },
+          { label: "Customer Full Name", value: input.customerName },
+          { label: "Phone Number", value: input.phoneNumber || "Not provided" },
+          { label: "Email Address", value: input.customerEmail },
+          { label: "Request Date & Time", value: input.requestedAt },
           { label: "Request Type", value: "11 Minerals Access" },
           { label: "Requested Mineral(s)", value: input.mineralsSummary },
-          { label: "Requested Location(s)", value: input.locationsSummary },
-          { label: "Purpose / Request Note", value: input.notes || "—" },
-          { label: "Request Date & Time", value: input.requestedAt },
+          { label: "Location(s)", value: input.locationsSummary },
+          ...(input.notes && input.notes.trim()
+            ? [{ label: "Notes", value: input.notes.trim() }]
+            : []),
         ]),
       ctaLabel: "Review in Admin Dashboard",
-      ctaUrl: `${ADMIN_URL}?section=requests`,
+      ctaUrl: reviewUrl,
     }),
   };
 }
 
-// 5. 11 Minerals Access Approved with Passkey -> Customer
+// Email 2: Access Approved -> Customer (with unique passkey, NO customer login needed)
 export function buildMineralApprovedPasskeyEmail(input: {
   customerName: string;
+  requestId: string;
   mineralsSummary: string;
   locationsSummary: string;
   passkey: string;
@@ -287,24 +183,25 @@ export function buildMineralApprovedPasskeyEmail(input: {
     : "";
 
   return {
-    subject: "Your 11 Minerals Access Request Has Been Approved",
+    subject: "Your 11 Minerals Access Has Been Approved",
     html: wrapEmailLayout({
-      preheader: "Your 11 Minerals access request has been approved. Use the secure passkey inside to activate access.",
+      preheader:
+        "Your 11 Minerals access request has been approved. Enter the secure passkey inside the Minerals portal to unlock coordinates.",
       badgeText: "Access Approved — Passkey Issued",
       badgeColor: "#15803D",
       badgeBg: "#ECFDF5",
       badgeBorder: "#A7F3D0",
       title: "Your 11 Minerals Access Is Approved",
-      subtitle: `Hello ${input.customerName}, your request for protected 11 Minerals exact coordinates has been approved.`,
+      subtitle: `Hello ${input.customerName}, your request (${input.requestId}) for protected 11 Minerals coordinates has been approved.`,
       bodyHtml: `
         <p style="margin:0 0 14px 0;">
-          For security, your passkey is time-limited and tied strictly to your registered account. Enter this passkey inside the platform to unlock your approved coordinates.
+          No account or password is required. Simply enter your unique passkey below inside the 11 Minerals section to unlock authorized mineral map markers and exact Latitude &amp; Longitude coordinates.
         </p>
 
         <!-- Secure Passkey Box -->
         <div style="background-color:#FAF6EE; border:2px dashed #C59965; border-radius:12px; padding:18px 20px; text-align:center; margin:16px 0;">
           <div style="font-size:11px; letter-spacing:1.2px; text-transform:uppercase; font-weight:700; color:#7F4D2C;">
-            YOUR SECURE ACCESS PASSKEY
+            YOUR UNIQUE ACCESS PASSKEY
           </div>
           <div style="font-family: 'Courier New', Courier, monospace; font-size:24px; font-weight:700; letter-spacing:2.5px; color:#1F1916; margin:8px 0;">
             ${esc(input.passkey)}
@@ -315,6 +212,7 @@ export function buildMineralApprovedPasskeyEmail(input: {
         </div>
 
         ${detailsTable([
+          { label: "Request ID", value: input.requestId },
           { label: "Approved Mineral(s)", value: input.mineralsSummary },
           { label: "Location(s)", value: input.locationsSummary },
           { label: "Passkey Expiry", value: input.expiresAt },
@@ -323,25 +221,26 @@ export function buildMineralApprovedPasskeyEmail(input: {
 
         <div style="margin-top:18px; padding:14px 16px; background-color:#FFFFFF; border:1px solid #E5DBCA; border-radius:10px;">
           <div style="font-weight:700; font-size:13.5px; color:#2D241C; margin-bottom:6px;">
-            How to Activate 11 Minerals Access:
+            How to Access the 11 Minerals Map:
           </div>
           <ol style="margin:0; padding-left:18px; font-size:13px; color:#4B3D30; line-height:1.6;">
-            <li>Open the platform and go to <strong>المعادن والثروات التعدينية</strong> (Minerals).</li>
-            <li>Select an approved mineral on the map or open <strong>11 Minerals Access / My Requests</strong>.</li>
-            <li>Sign in with your approved email and enter the passkey above in <strong>Verify Passkey</strong>.</li>
-            <li>Exact geographical coordinates (Latitude &amp; Longitude) will unlock immediately until passkey expiry.</li>
+            <li>Open the platform at <a href="${PLATFORM_URL}" style="color:#7F4D2C;">${PLATFORM_URL}</a> and navigate to <strong>المعادن والثروات التعدينية</strong> (Minerals).</li>
+            <li>Select an approved mineral to open <strong>11 Minerals — Secure Access</strong>.</li>
+            <li>Enter the access passkey above and click <strong>Verify &amp; Continue</strong>.</li>
+            <li>Authorized mineral locations and exact Latitude &amp; Longitude coordinates will unlock until passkey expiry.</li>
           </ol>
         </div>
       `,
-      ctaLabel: "Open Platform & Activate Access",
+      ctaLabel: "Open Al-Amri Geo Platform",
       ctaUrl: PLATFORM_URL,
     }),
   };
 }
 
-// 6. 11 Minerals Access Rejected / Revoked -> Customer
+// Email 3: Access Rejected / Revoked -> Customer
 export function buildMineralRejectedOrRevokedEmail(input: {
   customerName: string;
+  requestId: string;
   action: "Rejected" | "Revoked";
   mineralsSummary: string;
   locationsSummary: string;
@@ -351,72 +250,34 @@ export function buildMineralRejectedOrRevokedEmail(input: {
   const isRevoked = input.action === "Revoked";
   return {
     subject: isRevoked
-      ? "Notice: Your 11 Minerals Coordinate Access Has Been Revoked"
-      : "Update on Your 11 Minerals Access Request",
+      ? "Notice: Your 11 Minerals Access Has Been Revoked"
+      : "11 Minerals Access Request Update",
     html: wrapEmailLayout({
-      preheader: `Your 11 Minerals access request status is now ${input.action}.`,
+      preheader: `Update on your 11 Minerals access request (${input.action}).`,
       badgeText: isRevoked ? "Access Revoked" : "Request Rejected",
       badgeColor: isRevoked ? "#475569" : "#B91C1C",
       badgeBg: isRevoked ? "#F1F5F9" : "#FEF2F2",
       badgeBorder: isRevoked ? "#CBD5E1" : "#FECACA",
       title: isRevoked
         ? "11 Minerals Access Revoked"
-        : "11 Minerals Access Request Declined",
+        : "11 Minerals Access Request Update",
       subtitle: `Hello ${input.customerName}, ${
         isRevoked
-          ? "your previously granted access to protected coordinates has been revoked by an administrator."
-          : "your request for protected 11 Minerals exact coordinates was not approved."
+          ? "your previously granted access passkey for protected 11 Minerals coordinates has been revoked by an administrator."
+          : "your request for protected 11 Minerals geographical coordinates was not approved."
       }`,
       bodyHtml: `
         ${detailsTable([
+          { label: "Request ID", value: input.requestId },
           { label: "Mineral(s)", value: input.mineralsSummary },
           { label: "Location(s)", value: input.locationsSummary },
           { label: "Status", value: input.action },
-          { label: "Administrator Response", value: input.reason || "No note provided." },
+          { label: "Administrator Note", value: input.reason || "No additional note provided." },
           { label: "Updated At", value: input.reviewedAt },
         ])}
       `,
       ctaLabel: "Open Platform",
       ctaUrl: PLATFORM_URL,
-    }),
-  };
-}
-
-// 7. Customer Account Deleted by Admin -> Customer
-export function buildCustomerDeletedEmail(input: {
-  fullName: string;
-  email: string;
-  deletedAt: string;
-  reason?: string | null;
-}): { subject: string; html: string } {
-  const reasonBlock = input.reason?.trim()
-    ? `<div style="margin-top:14px; padding:12px 14px; background-color:#FEF2F2; border:1px solid #FECACA; border-radius:10px; color:#991B1B; font-size:13.5px;">
-        <strong>Administrator Note:</strong><br/>${esc(input.reason)}
-       </div>`
-    : "";
-
-  return {
-    subject: "Notice: Your Al-Amri Geo Platform Account Has Been Removed",
-    html: wrapEmailLayout({
-      preheader: "Your customer account on the Al-Amri Geo Platform has been removed by an administrator.",
-      badgeText: "Account Deleted",
-      badgeColor: "#B91C1C",
-      badgeBg: "#FEF2F2",
-      badgeBorder: "#FECACA",
-      title: "Customer Account Deleted",
-      subtitle: `Hello ${input.fullName}, your registered account on the Al-Amri Geo Platform and its associated location access requests have been removed by an administrator.`,
-      bodyHtml: `
-        <p style="margin:0 0 12px 0;">
-          If you still require access in the future or believe this deletion was made in error, please contact our administrative team or submit a new registration.
-        </p>
-        ${detailsTable([
-          { label: "Account Name", value: input.fullName },
-          { label: "Email Address", value: input.email },
-          { label: "Account Status", value: "Deleted" },
-          { label: "Deleted At", value: input.deletedAt },
-        ])}
-        ${reasonBlock}
-      `,
     }),
   };
 }

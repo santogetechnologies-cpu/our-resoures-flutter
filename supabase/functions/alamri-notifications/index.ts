@@ -1,9 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {
-  buildCustomerApprovedEmail,
-  buildCustomerDeletedEmail,
-  buildCustomerRegisteredAdminEmail,
-  buildCustomerRejectedEmail,
   buildMineralApprovedPasskeyEmail,
   buildMineralRejectedOrRevokedEmail,
   buildMineralRequestAdminEmail,
@@ -95,7 +91,6 @@ async function resolveAdminRecipientEmails(
     }
   }
 
-  // Always include the platform official admin inbox if configured/present
   recipients.add(DEFAULT_ADMIN_FALLBACK_EMAIL);
   return Array.from(recipients);
 }
@@ -119,41 +114,35 @@ async function sendAndLogEmail(params: {
   provider_message_id?: string;
 }> {
   const cleanTo = Array.from(
-    new Set(params.to.map((e) => e.trim()).filter((e) => e.includes("@")))
+    new Set(params.to.map((e) => e.trim()).filter(Boolean))
   );
   if (cleanTo.length === 0) {
-    return {
-      email_sent: false,
-      email_error: "No valid recipient email address found.",
-    };
+    return { email_sent: false, email_error: "No recipient emails configured." };
   }
 
-  const recipientDisplay = cleanTo.join(", ");
-
-  // Idempotency guard against duplicate notifications
-  const { data: existingLog } = await params.supabaseAdmin
+  const { data: existing } = await params.supabaseAdmin
     .from("email_notification_logs")
     .select("id, status, provider_message_id, attempts")
     .eq("idempotency_key", params.idempotencyKey)
     .maybeSingle();
 
-  if (existingLog?.status === "Sent") {
+  if (existing && existing.status === "Sent" && !params.forceRetry) {
     return {
       email_sent: true,
       duplicate_prevented: true,
-      notification_id: existingLog.id,
-      provider_message_id: existingLog.provider_message_id ?? undefined,
+      notification_id: existing.id,
+      provider_message_id: existing.provider_message_id ?? undefined,
     };
   }
 
-  let logId = existingLog?.id as string | undefined;
+  let logId = existing?.id as string | undefined;
   if (!logId) {
-    const { data: inserted, error: insertErr } = await params.supabaseAdmin
+    const { data: inserted } = await params.supabaseAdmin
       .from("email_notification_logs")
       .insert({
         event_type: params.eventType,
         idempotency_key: params.idempotencyKey,
-        recipient_email: recipientDisplay,
+        recipient_email: cleanTo.join(", "),
         subject: params.subject,
         related_user_id: params.relatedUserId ?? null,
         related_request_id: params.relatedRequestId ?? null,
@@ -162,31 +151,13 @@ async function sendAndLogEmail(params: {
       })
       .select("id")
       .single();
-
-    if (insertErr) {
-      // Handle race condition on unique idempotency_key
-      const { data: raced } = await params.supabaseAdmin
-        .from("email_notification_logs")
-        .select("id, status")
-        .eq("idempotency_key", params.idempotencyKey)
-        .maybeSingle();
-      if (raced?.status === "Sent") {
-        return {
-          email_sent: true,
-          duplicate_prevented: true,
-          notification_id: raced.id,
-        };
-      }
-      logId = raced?.id;
-    } else {
-      logId = inserted?.id;
-    }
-  } else if (params.forceRetry || existingLog.status === "Failed") {
+    logId = inserted?.id;
+  } else {
     await params.supabaseAdmin
       .from("email_notification_logs")
       .update({
+        attempts: Number(existing?.attempts ?? 1) + 1,
         status: "Pending",
-        attempts: (existingLog.attempts ?? 1) + 1,
         error_message: null,
       })
       .eq("id", logId);
@@ -291,6 +262,88 @@ async function isActiveAdmin(
   return { isAdmin: Boolean(data?.is_active), role: data?.role ?? null };
 }
 
+async function notifyAdminForRequestIds(params: {
+  supabaseAdmin: AdminClient;
+  resendApiKey: string;
+  requestIds: string[];
+}): Promise<{
+  ok: boolean;
+  status?: number;
+  message?: string;
+  email_sent?: boolean;
+  email_error?: string;
+  duplicate_prevented?: boolean;
+  notification_id?: string;
+}> {
+  const { data: reqRows, error: reqErr } = await params.supabaseAdmin
+    .from("mineral_location_access_requests")
+    .select(
+      "id, user_name, user_email, mobile_number, mineral_key, location_name, region, request_notes, requested_at, status"
+    )
+    .in("id", params.requestIds);
+
+  if (reqErr || !reqRows || reqRows.length === 0) {
+    return {
+      ok: false,
+      status: 404,
+      message: "No matching 11 Minerals access requests found.",
+    };
+  }
+
+  const pendingRows = reqRows.filter((r) => r.status === "Pending");
+  if (pendingRows.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      message: "Only pending requests can trigger an admin request notification.",
+    };
+  }
+
+  const first = pendingRows[0];
+  const sortedIds = pendingRows.map((r) => String(r.id)).sort().join(",");
+  const batchDigest = await sha256Hex(sortedIds);
+
+  const uniqueMinerals = Array.from(
+    new Set(pendingRows.map((r) => mineralLabel(String(r.mineral_key))))
+  );
+  const uniqueLocations = Array.from(
+    new Set(
+      pendingRows.map((r) =>
+        r.region ? `${r.location_name} (${r.region})` : String(r.location_name)
+      )
+    )
+  );
+
+  const adminRecipients = await resolveAdminRecipientEmails(params.supabaseAdmin);
+  const tpl = buildMineralRequestAdminEmail({
+    requestId: String(first.id),
+    customerName: String(first.user_name ?? "Customer"),
+    customerEmail: String(first.user_email ?? ""),
+    phoneNumber: String(first.mobile_number ?? ""),
+    requestedAt: formatDateReadable(first.requested_at),
+    mineralsSummary: uniqueMinerals.join(", "),
+    locationsSummary: uniqueLocations.join(" | "),
+    notes: first.request_notes ? String(first.request_notes) : null,
+  });
+
+  const emailRes = await sendAndLogEmail({
+    supabaseAdmin: params.supabaseAdmin,
+    resendApiKey: params.resendApiKey,
+    eventType: "MINERAL_REQUEST_ADMIN",
+    idempotencyKey: `mineral_req_admin:${batchDigest}`,
+    to: adminRecipients,
+    subject: tpl.subject,
+    html: tpl.html,
+    relatedUserId: null,
+    relatedRequestId: String(first.id),
+  });
+
+  return {
+    ok: true,
+    ...emailRes,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -314,14 +367,6 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  const caller = await requireAuthenticatedUser(req, supabaseAdmin);
-  if (!caller) {
-    return jsonResponse(
-      { success: false, message: "Unauthorized: valid user session required." },
-      401
-    );
-  }
-
   let payload: Record<string, unknown>;
   try {
     payload = await req.json();
@@ -335,196 +380,84 @@ Deno.serve(async (req: Request) => {
   const action = String(payload.action ?? "").trim();
 
   // ---------------------------------------------------------------------------
-  // 1. New Customer Registration -> Notify Admin
+  // 1. Public (No-Login) Guest Submits 11 Minerals Access Request -> Email Admin
   // ---------------------------------------------------------------------------
-  if (action === "notify_customer_registered") {
-    const targetUserId = String(payload.user_id ?? caller.id).trim();
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (targetUserId !== caller.id && !adminInfo.isAdmin) {
-      return jsonResponse({ success: false, message: "Forbidden." }, 403);
-    }
-
-    const { data: profile } = await supabaseAdmin
-      .from("customer_profiles")
-      .select("user_id, email, full_name, mobile_number, created_at, approval_status")
-      .eq("user_id", targetUserId)
-      .maybeSingle();
-
-    if (!profile) {
-      return jsonResponse(
-        { success: false, message: "Customer profile not found." },
-        404
-      );
-    }
-
-    const adminRecipients = await resolveAdminRecipientEmails(supabaseAdmin);
-    const tpl = buildCustomerRegisteredAdminEmail({
-      fullName: profile.full_name || profile.email,
-      email: profile.email,
-      mobileNumber: profile.mobile_number || "",
-      registeredAt: formatDateReadable(profile.created_at),
-      userId: profile.user_id,
-    });
-
-    const emailRes = await sendAndLogEmail({
-      supabaseAdmin,
-      resendApiKey,
-      eventType: "CUSTOMER_REGISTERED_ADMIN",
-      idempotencyKey: `cust_reg_admin:${profile.user_id}`,
-      to: adminRecipients,
-      subject: tpl.subject,
-      html: tpl.html,
-      relatedUserId: profile.user_id,
-    });
-
-    return jsonResponse({
-      success: true,
-      ...emailRes,
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 2. Admin Reviews Customer Registration (APPROVE / REJECT)
-  // ---------------------------------------------------------------------------
-  if (action === "admin_review_customer_registration") {
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (!adminInfo.isAdmin) {
-      return jsonResponse(
-        { success: false, message: "Unauthorized: Administrator privileges required." },
-        403
-      );
-    }
-
-    const targetUserId = String(payload.target_user_id ?? "").trim();
-    const decision = String(payload.decision ?? "").trim().toUpperCase();
-    const rejectionReason =
-      typeof payload.rejection_reason === "string"
-        ? payload.rejection_reason.trim()
+  if (action === "submit_guest_mineral_request") {
+    const fullName = String(payload.full_name ?? "").trim();
+    const phoneNumber = String(payload.phone_number ?? "").trim();
+    const email = String(payload.email ?? "").trim().toLowerCase();
+    const mineralKeys = Array.isArray(payload.mineral_keys)
+      ? payload.mineral_keys.map((x) => String(x).trim()).filter(Boolean)
+      : null;
+    const primaryLocationKey =
+      typeof payload.primary_location_key === "string" &&
+      payload.primary_location_key.trim()
+        ? payload.primary_location_key.trim()
+        : null;
+    const notes =
+      typeof payload.notes === "string" && payload.notes.trim()
+        ? payload.notes.trim()
         : null;
 
-    if (!targetUserId || !["APPROVE", "REJECT"].includes(decision)) {
+    const { data: rpcData, error: rpcErr } = await supabaseAdmin.rpc(
+      "submit_guest_mineral_access_request",
+      {
+        p_full_name: fullName,
+        p_phone_number: phoneNumber,
+        p_email: email,
+        p_mineral_keys: mineralKeys,
+        p_primary_location_key: primaryLocationKey,
+        p_notes: notes,
+      }
+    );
+
+    if (rpcErr || !rpcData) {
       return jsonResponse(
-        { success: false, message: "target_user_id and valid decision (APPROVE/REJECT) required." },
-        400
-      );
-    }
-    if (decision === "REJECT" && targetUserId === caller.id) {
-      return jsonResponse(
-        { success: false, message: "You cannot reject your own administrator account." },
-        400
-      );
-    }
-
-    const { data: userRes } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
-    const targetAuthUser = userRes?.user;
-    if (!targetAuthUser) {
-      return jsonResponse({ success: false, message: "Customer account not found." }, 404);
-    }
-
-    const { data: existingProfile } = await supabaseAdmin
-      .from("customer_profiles")
-      .select("*")
-      .eq("user_id", targetUserId)
-      .maybeSingle();
-
-    const targetStatus = decision === "APPROVE" ? "Approved" : "Rejected";
-    if (existingProfile?.approval_status === targetStatus) {
-      return jsonResponse({
-        success: true,
-        already_processed: true,
-        duplicate_prevented: true,
-        approval_status: targetStatus,
-        email_sent: true,
-        message: `Customer registration is already ${targetStatus}. Duplicate notification prevented.`,
-      });
-    }
-
-    const nowIso = new Date().toISOString();
-    const fullName =
-      existingProfile?.full_name ||
-      String(targetAuthUser.user_metadata?.full_name ?? "").trim() ||
-      (targetAuthUser.email ?? "").split("@")[0] ||
-      "Customer";
-    const mobile =
-      existingProfile?.mobile_number ||
-      String(targetAuthUser.user_metadata?.mobile_number ?? "").trim();
-    const customerEmail = (targetAuthUser.email ?? existingProfile?.email ?? "").trim();
-
-    if (decision === "APPROVE") {
-      await supabaseAdmin.auth.admin.updateUserById(targetUserId, {
-        email_confirm: true,
-      });
-    }
-
-    const { error: upsertErr } = await supabaseAdmin
-      .from("customer_profiles")
-      .upsert({
-        user_id: targetUserId,
-        email: customerEmail,
-        full_name: fullName,
-        mobile_number: mobile,
-        approval_status: targetStatus,
-        rejection_reason: decision === "REJECT" ? rejectionReason || null : null,
-        approved_at: decision === "APPROVE" ? nowIso : existingProfile?.approved_at ?? null,
-        approved_by: decision === "APPROVE" ? caller.id : existingProfile?.approved_by ?? null,
-        rejected_at: decision === "REJECT" ? nowIso : existingProfile?.rejected_at ?? null,
-        rejected_by: decision === "REJECT" ? caller.id : existingProfile?.rejected_by ?? null,
-      });
-
-    if (upsertErr) {
-      return jsonResponse(
-        { success: false, message: `Database error: ${upsertErr.message}` },
+        {
+          success: false,
+          code: "DB_ERROR",
+          message: rpcErr?.message ?? "Unable to save access request.",
+        },
         500
       );
     }
 
-    await supabaseAdmin.from("admin_user_management_logs").insert({
-      actor_id: caller.id,
-      target_user_id: targetUserId,
-      target_email: customerEmail,
-      action: decision === "APPROVE" ? "APPROVE_REGISTRATION" : "REJECT_REGISTRATION",
-      details: { reason: rejectionReason },
-    });
+    const result = rpcData as Record<string, unknown>;
+    if (result.success !== true) {
+      return jsonResponse(result, 200);
+    }
 
-    const tpl =
-      decision === "APPROVE"
-        ? buildCustomerApprovedEmail({
-            fullName,
-            email: customerEmail,
-            approvedAt: formatDateReadable(nowIso),
-          })
-        : buildCustomerRejectedEmail({
-            fullName,
-            email: customerEmail,
-            rejectionReason,
-            rejectedAt: formatDateReadable(nowIso),
-          });
+    const createdIds = Array.isArray(result.created_request_ids)
+      ? result.created_request_ids.map((x) => String(x).trim()).filter(Boolean)
+      : result.request_id
+      ? [String(result.request_id)]
+      : [];
 
-    const emailRes = await sendAndLogEmail({
-      supabaseAdmin,
-      resendApiKey,
-      eventType: decision === "APPROVE" ? "CUSTOMER_APPROVED" : "CUSTOMER_REJECTED",
-      idempotencyKey: `cust_review:${targetUserId}:${targetStatus}:${nowIso.slice(0, 19)}`,
-      to: [customerEmail],
-      subject: tpl.subject,
-      html: tpl.html,
-      relatedUserId: targetUserId,
-    });
+    let emailRes: Record<string, unknown> = { email_sent: false };
+    if (createdIds.length > 0) {
+      emailRes = await notifyAdminForRequestIds({
+        supabaseAdmin,
+        resendApiKey,
+        requestIds: createdIds,
+      });
+    }
 
     return jsonResponse({
-      success: true,
-      approval_status: targetStatus,
-      ...emailRes,
-      message: `Customer registration ${targetStatus.toLowerCase()}.`,
+      ...result,
+      email_sent: emailRes.email_sent === true,
+      email_error: emailRes.email_error,
+      notification_id: emailRes.notification_id,
     });
   }
 
   // ---------------------------------------------------------------------------
-  // 3. Customer Submits 11 Minerals Access Request -> Notify Admin
+  // 2. Public Notify Helper for Newly Submitted Pending Request IDs
   // ---------------------------------------------------------------------------
-  if (action === "notify_mineral_request_submitted") {
+  if (action === "notify_guest_mineral_request" || action === "notify_mineral_request_submitted") {
     const rawIds = Array.isArray(payload.request_ids)
       ? payload.request_ids.map((x) => String(x).trim()).filter(Boolean)
+      : payload.request_id
+      ? [String(payload.request_id).trim()]
       : [];
     if (rawIds.length === 0) {
       return jsonResponse(
@@ -533,82 +466,48 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { data: reqRows, error: reqErr } = await supabaseAdmin
-      .from("mineral_location_access_requests")
-      .select(
-        "id, user_id, user_name, user_email, mobile_number, mineral_key, location_name, region, request_notes, requested_at"
-      )
-      .in("id", rawIds);
-
-    if (reqErr || !reqRows || reqRows.length === 0) {
-      return jsonResponse(
-        { success: false, message: "No matching location access requests found." },
-        404
-      );
-    }
-
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (!adminInfo.isAdmin && reqRows.some((r) => r.user_id !== caller.id)) {
-      return jsonResponse({ success: false, message: "Forbidden." }, 403);
-    }
-
-    const first = reqRows[0];
-    const sortedIds = reqRows.map((r) => String(r.id)).sort().join(",");
-    const batchDigest = await sha256Hex(sortedIds);
-
-    const uniqueMinerals = Array.from(
-      new Set(reqRows.map((r) => mineralLabel(String(r.mineral_key))))
-    );
-    const uniqueLocations = Array.from(
-      new Set(
-        reqRows.map((r) =>
-          r.region ? `${r.location_name} (${r.region})` : String(r.location_name)
-        )
-      )
-    );
-
-    const adminRecipients = await resolveAdminRecipientEmails(supabaseAdmin);
-    const tpl = buildMineralRequestAdminEmail({
-      customerName: first.user_name,
-      customerEmail: first.user_email,
-      customerId: first.user_id,
-      mobileNumber: first.mobile_number ?? "",
-      requestedAt: formatDateReadable(first.requested_at),
-      mineralsSummary: uniqueMinerals.join(", "),
-      locationsSummary: uniqueLocations.join(" | "),
-      notes: first.request_notes,
-    });
-
-    const emailRes = await sendAndLogEmail({
+    const notifyRes = await notifyAdminForRequestIds({
       supabaseAdmin,
       resendApiKey,
-      eventType: "MINERAL_REQUEST_ADMIN",
-      idempotencyKey: `mineral_req_admin:${batchDigest}`,
-      to: adminRecipients,
-      subject: tpl.subject,
-      html: tpl.html,
-      relatedUserId: first.user_id,
-      relatedRequestId: first.id,
+      requestIds: rawIds,
     });
+    if (!notifyRes.ok) {
+      return jsonResponse(
+        { success: false, message: notifyRes.message ?? "Unable to notify admin." },
+        notifyRes.status ?? 400
+      );
+    }
 
     return jsonResponse({
       success: true,
-      ...emailRes,
+      email_sent: notifyRes.email_sent === true,
+      email_error: notifyRes.email_error,
+      duplicate_prevented: notifyRes.duplicate_prevented,
+      notification_id: notifyRes.notification_id,
     });
   }
 
+  // All management actions below strictly require an authenticated Admin session
+  const caller = await requireAuthenticatedUser(req, supabaseAdmin);
+  if (!caller) {
+    return jsonResponse(
+      { success: false, message: "Unauthorized: valid administrator session required." },
+      401
+    );
+  }
+
+  const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
+  if (!adminInfo.isAdmin) {
+    return jsonResponse(
+      { success: false, message: "Unauthorized: Administrator privileges required." },
+      403
+    );
+  }
+
   // ---------------------------------------------------------------------------
-  // 4. Admin Approves 11 Minerals Access Request -> Generate Passkey + Email
+  // 3. Admin Approves 11 Minerals Access Request -> Generate Passkey + Email
   // ---------------------------------------------------------------------------
   if (action === "admin_approve_mineral_request") {
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (!adminInfo.isAdmin) {
-      return jsonResponse(
-        { success: false, message: "Unauthorized: Administrator privileges required." },
-        403
-      );
-    }
-
     const rawIds = Array.isArray(payload.request_ids)
       ? payload.request_ids.map((x) => String(x).trim()).filter(Boolean)
       : payload.request_id
@@ -622,7 +521,7 @@ Deno.serve(async (req: Request) => {
     const adminResponse =
       typeof payload.admin_response === "string" && payload.admin_response.trim()
         ? payload.admin_response.trim()
-        : "11 Minerals access approved. Use the emailed passkey to unlock protected coordinates.";
+        : "11 Minerals access approved. Enter the emailed passkey to unlock protected coordinates.";
     const forceReissue = payload.force_reissue === true;
 
     if (rawIds.length === 0) {
@@ -636,7 +535,9 @@ Deno.serve(async (req: Request) => {
     if (customExpiresAt) {
       expiresAtDate = new Date(customExpiresAt);
     } else {
-      const days = Number.isFinite(expiresInDays) ? Math.min(Math.max(expiresInDays, 1), 3650) : 30;
+      const days = Number.isFinite(expiresInDays)
+        ? Math.min(Math.max(expiresInDays, 1), 3650)
+        : 30;
       expiresAtDate = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
     }
     if (Number.isNaN(expiresAtDate.getTime()) || expiresAtDate.getTime() <= Date.now()) {
@@ -653,28 +554,30 @@ Deno.serve(async (req: Request) => {
 
     if (reqErr || !reqRows || reqRows.length === 0) {
       return jsonResponse(
-        { success: false, message: "Location access request(s) not found." },
+        { success: false, message: "11 Minerals access request(s) not found." },
         404
       );
     }
 
-    // Prevent approving requests from multiple different customers in one passkey
-    const distinctUsers = Array.from(new Set(reqRows.map((r) => String(r.user_id))));
-    if (distinctUsers.length !== 1) {
+    // Batch approvals must belong to a single customer email address
+    const distinctEmails = Array.from(
+      new Set(
+        reqRows.map((r) => String(r.user_email ?? "").trim().toLowerCase())
+      )
+    ).filter(Boolean);
+    if (distinctEmails.length !== 1) {
       return jsonResponse(
-        { success: false, message: "Batch approval must belong to a single customer." },
+        { success: false, message: "Batch approval must belong to a single customer email." },
         400
       );
     }
-    const targetUserId = distinctUsers[0];
-    if (targetUserId === caller.id) {
+    if (reqRows.some((r) => r.user_id && r.user_id === caller.id)) {
       return jsonResponse(
-        { success: false, message: "Users cannot approve or revoke their own requests." },
+        { success: false, message: "Admins cannot approve their own requests." },
         400
       );
     }
 
-    // Duplicate approval guard: avoid re-issuing & sending duplicate approval email
     const pendingOrEligible = forceReissue
       ? reqRows
       : reqRows.filter((r) => r.status !== "Approved" || !r.passkey_id);
@@ -696,30 +599,12 @@ Deno.serve(async (req: Request) => {
     const customerName = String(first.user_name ?? "Customer").trim();
     const nowIso = new Date().toISOString();
 
-    // Ensure customer account itself is marked Approved if admin approves their request
-    const { data: cpRow } = await supabaseAdmin
-      .from("customer_profiles")
-      .select("approval_status")
-      .eq("user_id", targetUserId)
-      .maybeSingle();
-
-    if (cpRow && cpRow.approval_status === "Rejected") {
-      return jsonResponse(
-        {
-          success: false,
-          message: "Cannot approve mineral access for a rejected customer account.",
-        },
-        400
-      );
-    }
-
-    // Generate cryptographic random passkey & SHA-256 hash (matching PostgreSQL pgcrypto)
     const plainPasskey = generateSecurePasskey();
     const normalizedKey = plainPasskey.toUpperCase().trim();
     const passkeyHash = await sha256Hex(`alamri_mineral_pk_v1:${normalizedKey}`);
     const passkeyHint = `••••-${normalizedKey.slice(-4)}`;
 
-    // Revoke any previous active passkey linked to these requests
+    // Revoke any previous active passkeys & sessions linked to these requests
     const prevPasskeyIds = pendingOrEligible
       .map((r) => r.passkey_id)
       .filter((id): id is string => Boolean(id));
@@ -734,6 +619,12 @@ Deno.serve(async (req: Request) => {
         })
         .in("id", prevPasskeyIds)
         .eq("status", "Active");
+
+      await supabaseAdmin
+        .from("mineral_access_sessions")
+        .update({ revoked_at: nowIso })
+        .in("passkey_id", prevPasskeyIds)
+        .is("revoked_at", null);
     }
 
     const uniqueMineralKeys = Array.from(
@@ -745,7 +636,7 @@ Deno.serve(async (req: Request) => {
       .insert({
         request_id: null,
         location_request_id: first.id,
-        user_id: targetUserId,
+        user_id: first.user_id ?? null,
         mineral_key: uniqueMineralKeys[0],
         customer_email: customerEmail,
         passkey_hash: passkeyHash,
@@ -792,11 +683,10 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // Write comprehensive audit logs
     const logRows = pendingOrEligible.flatMap((r) => [
       {
         request_id: r.id,
-        user_id: r.user_id,
+        user_id: r.user_id ?? null,
         user_name: r.user_name,
         user_email: r.user_email,
         mineral_key: r.mineral_key,
@@ -812,7 +702,7 @@ Deno.serve(async (req: Request) => {
       },
       {
         request_id: r.id,
-        user_id: r.user_id,
+        user_id: r.user_id ?? null,
         user_name: r.user_name,
         user_email: r.user_email,
         mineral_key: r.mineral_key,
@@ -839,6 +729,7 @@ Deno.serve(async (req: Request) => {
 
     const tpl = buildMineralApprovedPasskeyEmail({
       customerName,
+      requestId: String(first.id),
       mineralsSummary,
       locationsSummary,
       passkey: plainPasskey,
@@ -854,7 +745,7 @@ Deno.serve(async (req: Request) => {
       to: [customerEmail],
       subject: tpl.subject,
       html: tpl.html,
-      relatedUserId: targetUserId,
+      relatedUserId: first.user_id ?? null,
       relatedRequestId: first.id,
     });
 
@@ -869,17 +760,9 @@ Deno.serve(async (req: Request) => {
   }
 
   // ---------------------------------------------------------------------------
-  // 5. Admin Rejects or Revokes 11 Minerals Request -> Revoke Passkey + Email
+  // 4. Admin Rejects or Revokes 11 Minerals Request -> Revoke Passkey + Email
   // ---------------------------------------------------------------------------
   if (action === "admin_reject_or_revoke_mineral_request") {
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (!adminInfo.isAdmin) {
-      return jsonResponse(
-        { success: false, message: "Unauthorized: Administrator privileges required." },
-        403
-      );
-    }
-
     const requestId = String(payload.request_id ?? "").trim();
     const reviewAction = String(payload.review_action ?? "").trim(); // 'Reject' | 'Revoke'
     const adminResponse =
@@ -903,9 +786,9 @@ Deno.serve(async (req: Request) => {
     if (!reqRow) {
       return jsonResponse({ success: false, message: "Request not found." }, 404);
     }
-    if (reqRow.user_id === caller.id) {
+    if (reqRow.user_id && reqRow.user_id === caller.id) {
       return jsonResponse(
-        { success: false, message: "Users cannot reject or revoke their own requests." },
+        { success: false, message: "Admins cannot reject or revoke their own requests." },
         400
       );
     }
@@ -934,6 +817,12 @@ Deno.serve(async (req: Request) => {
         })
         .eq("id", reqRow.passkey_id)
         .eq("status", "Active");
+
+      await supabaseAdmin
+        .from("mineral_access_sessions")
+        .update({ revoked_at: nowIso })
+        .eq("passkey_id", reqRow.passkey_id)
+        .is("revoked_at", null);
     }
 
     await supabaseAdmin
@@ -949,7 +838,7 @@ Deno.serve(async (req: Request) => {
 
     await supabaseAdmin.from("mineral_location_access_logs").insert({
       request_id: reqRow.id,
-      user_id: reqRow.user_id,
+      user_id: reqRow.user_id ?? null,
       user_name: reqRow.user_name,
       user_email: reqRow.user_email,
       mineral_key: reqRow.mineral_key,
@@ -961,6 +850,7 @@ Deno.serve(async (req: Request) => {
 
     const tpl = buildMineralRejectedOrRevokedEmail({
       customerName: reqRow.user_name,
+      requestId: String(reqRow.id),
       action: newStatus as "Rejected" | "Revoked",
       mineralsSummary: mineralLabel(String(reqRow.mineral_key)),
       locationsSummary: reqRow.region
@@ -981,7 +871,7 @@ Deno.serve(async (req: Request) => {
       to: [reqRow.user_email],
       subject: tpl.subject,
       html: tpl.html,
-      relatedUserId: reqRow.user_id,
+      relatedUserId: reqRow.user_id ?? null,
       relatedRequestId: reqRow.id,
     });
 
@@ -989,110 +879,6 @@ Deno.serve(async (req: Request) => {
       success: true,
       status: newStatus,
       ...emailRes,
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // 6. Admin Deletes Customer Account -> Email Customer
-  // ---------------------------------------------------------------------------
-  if (action === "admin_delete_customer_account") {
-    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
-    if (!adminInfo.isAdmin) {
-      return jsonResponse(
-        { success: false, message: "Unauthorized: Administrator privileges required." },
-        403
-      );
-    }
-
-    const targetUserId = String(payload.target_user_id ?? "").trim();
-    const reason =
-      typeof payload.reason === "string" && payload.reason.trim()
-        ? payload.reason.trim()
-        : null;
-
-    if (!targetUserId) {
-      return jsonResponse(
-        { success: false, message: "target_user_id is required." },
-        400
-      );
-    }
-    if (targetUserId === caller.id) {
-      return jsonResponse(
-        { success: false, message: "You cannot delete your own administrator account." },
-        400
-      );
-    }
-
-    const targetAdmin = await isActiveAdmin(supabaseAdmin, targetUserId);
-    if (targetAdmin.isAdmin) {
-      return jsonResponse(
-        {
-          success: false,
-          message: "Revoke administrator privileges before deleting this user.",
-        },
-        400
-      );
-    }
-
-    const { data: userRes } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
-    const targetAuthUser = userRes?.user;
-    if (!targetAuthUser) {
-      return jsonResponse({ success: false, message: "Customer account not found." }, 404);
-    }
-
-    const { data: existingProfile } = await supabaseAdmin
-      .from("customer_profiles")
-      .select("full_name, email")
-      .eq("user_id", targetUserId)
-      .maybeSingle();
-
-    const customerEmail = (targetAuthUser.email ?? existingProfile?.email ?? "").trim();
-    const fullName =
-      existingProfile?.full_name ||
-      String(targetAuthUser.user_metadata?.full_name ?? "").trim() ||
-      customerEmail.split("@")[0] ||
-      "Customer";
-    const nowIso = new Date().toISOString();
-
-    const { error: delErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId, false);
-    if (delErr) {
-      return jsonResponse(
-        { success: false, message: `Failed to delete user: ${delErr.message}` },
-        500
-      );
-    }
-
-    await supabaseAdmin.from("admin_user_management_logs").insert({
-      actor_id: caller.id,
-      target_user_id: targetUserId,
-      target_email: customerEmail,
-      action: "DELETE_USER",
-      details: { reason, full_name: fullName },
-    });
-
-    const tpl = buildCustomerDeletedEmail({
-      fullName,
-      email: customerEmail,
-      deletedAt: formatDateReadable(nowIso),
-      reason,
-    });
-
-    const emailRes = await sendAndLogEmail({
-      supabaseAdmin,
-      resendApiKey,
-      eventType: "CUSTOMER_DELETED",
-      idempotencyKey: `cust_deleted:${targetUserId}:${nowIso.slice(0, 19)}`,
-      to: [customerEmail],
-      subject: tpl.subject,
-      html: tpl.html,
-      relatedUserId: null,
-    });
-
-    return jsonResponse({
-      success: true,
-      deleted_email: customerEmail,
-      ...emailRes,
-      message: `Deleted user ${customerEmail}.`,
     });
   }
 

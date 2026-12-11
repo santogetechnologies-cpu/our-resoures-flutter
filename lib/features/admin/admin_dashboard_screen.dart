@@ -33,8 +33,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String? _authError;
 
   // Dashboard navigation & data state
-  // 0 = Mineral Location Access Requests, 1 = User & Customer Approvals,
-  // 2 = Email Notification Status, 3 = Coordinate Audit Log, 4 = Protected Minerals (11)
+  // 0 = 11 Minerals Access Requests, 1 = Email Notification Status,
+  // 2 = Coordinate Audit Log, 3 = Protected Minerals (11)
   int _selectedSection = 0;
   bool _loadingData = false;
   String? _dataError;
@@ -45,18 +45,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // Search & filters
   final _locReqHorizontalCtrl = ScrollController();
   final _locReqSearchController = TextEditingController();
-  final _userHorizontalCtrl = ScrollController();
-  final _userSearchController = TextEditingController();
   final _emailLogHorizontalCtrl = ScrollController();
   final _emailLogSearchController = TextEditingController();
   final _logSearchController = TextEditingController();
   String _locReqSearchQuery = '';
   String _locReqStatusFilter = 'All'; // All, Pending, Approved, Rejected, Revoked
   String _locReqMineralFilter = 'All';
-  String _userSearchQuery = '';
-  String _userRoleFilter = 'All'; // All, Admin, Customer
-  String _userStatusFilter =
-      'All'; // All, Pending, Active, Rejected, Unverified, Suspended
   String _emailLogSearchQuery = '';
   String _emailLogStatusFilter = 'All'; // All, Sent, Failed, Pending
   String _logSearchQuery = '';
@@ -78,22 +72,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   void _applyInitialQueryParams() {
     final params = Uri.base.queryParameters;
     final section = params['section']?.toLowerCase().trim();
-    if (section == 'users') {
+    if (section == 'emails') {
       _selectedSection = 1;
-    } else if (section == 'emails') {
-      _selectedSection = 2;
     } else if (section == 'logs') {
-      _selectedSection = 3;
+      _selectedSection = 2;
     } else if (section == 'minerals') {
-      _selectedSection = 4;
+      _selectedSection = 3;
     } else if (section == 'requests') {
       _selectedSection = 0;
     }
-    final userId = params['userId']?.trim() ?? '';
-    if (userId.isNotEmpty) {
-      _selectedSection = 1;
-      _userSearchQuery = userId;
-      _userSearchController.text = userId;
+    final requestId = params['requestId']?.trim() ?? '';
+    if (requestId.isNotEmpty) {
+      _selectedSection = 0;
+      _locReqSearchQuery = requestId;
+      _locReqSearchController.text = requestId;
     }
   }
 
@@ -105,8 +97,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _passwordController.dispose();
     _locReqHorizontalCtrl.dispose();
     _locReqSearchController.dispose();
-    _userHorizontalCtrl.dispose();
-    _userSearchController.dispose();
     _emailLogHorizontalCtrl.dispose();
     _emailLogSearchController.dispose();
     _logSearchController.dispose();
@@ -809,34 +799,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 _sidebarNavItem(
                   index: 0,
                   icon: Icons.pin_drop_outlined,
-                  label: 'Mineral Location Access',
+                  label: '11 Minerals Access Requests',
                   badgeCount: _snapshot?.pendingLocationRequests,
                 ),
                 _sidebarNavItem(
                   index: 1,
-                  icon: Icons.manage_accounts_outlined,
-                  label: 'User Management',
-                  badgeCount: (_snapshot?.pendingRegistrationCount ?? 0) > 0
-                      ? _snapshot!.pendingRegistrationCount
-                      : _snapshot?.totalUsersCount,
-                  badgeColor: (_snapshot?.pendingRegistrationCount ?? 0) > 0
-                      ? const Color(0xFFD97706)
-                      : const Color(0xFF9E6B3B),
-                ),
-                _sidebarNavItem(
-                  index: 2,
                   icon: Icons.mark_email_read_outlined,
                   label: 'Email Notification Status',
                   badgeCount: _snapshot?.failedEmailLogsCount,
                   badgeColor: const Color(0xFFB91C1C),
                 ),
                 _sidebarNavItem(
-                  index: 3,
+                  index: 2,
                   icon: Icons.history_rounded,
                   label: 'Coordinate Audit Log',
                 ),
                 _sidebarNavItem(
-                  index: 4,
+                  index: 3,
                   icon: Icons.shield_outlined,
                   label: 'Protected Minerals (11)',
                 ),
@@ -1062,30 +1041,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _sectionTitle() {
     switch (_selectedSection) {
       case 1:
-        return 'Customer Approvals & User Management';
-      case 2:
         return 'Email Notification Status';
-      case 3:
+      case 2:
         return 'Coordinate Access & Approval Audit Log';
-      case 4:
+      case 3:
         return 'Protected Minerals (11)';
       default:
-        return '11 Minerals Location Access Requests';
+        return '11 Minerals Access Requests';
     }
   }
 
   String _sectionSubtitle() {
     switch (_selectedSection) {
       case 1:
-        return 'Review pending customer registrations, approve or reject accounts, and manage user status';
+        return 'Monitor Resend email delivery logs for access requests, passkeys, rejections, and revocations';
       case 2:
-        return 'Monitor Resend email delivery logs for registrations, approvals, rejections, and passkeys';
-      case 3:
         return 'Real-time audit history of exact Latitude & Longitude requests, passkeys, approvals, and views';
-      case 4:
+      case 3:
         return '11 strategic minerals whose exact coordinates require Admin approval and passkey verification';
       default:
-        return 'Review customer 11 Minerals requests, generate secure passkeys, and send approval emails';
+        return 'Review customer 11 Minerals access requests, generate secure passkeys, and send approval emails';
     }
   }
 
@@ -1278,10 +1253,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             if (_selectedSection == 0)
               _buildLocationRequestsSection(snapshot, isDesktop)
             else if (_selectedSection == 1)
-              _buildUserManagementSection(snapshot, isDesktop)
-            else if (_selectedSection == 2)
               _buildEmailLogsSection(snapshot, isDesktop)
-            else if (_selectedSection == 3)
+            else if (_selectedSection == 2)
               _buildLocationAuditLogTabSection(snapshot)
             else
               _buildRestrictedMineralsSection(snapshot),
@@ -1292,121 +1265,85 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _buildSummaryCards(AdminDashboardSnapshot snapshot) {
-    final isUsersView = _selectedSection == 1;
-    final isEmailsView = _selectedSection == 2;
+    final isEmailsView = _selectedSection == 1;
     final locTotal = snapshot.locationRequests.length;
     final locPending = snapshot.pendingLocationRequests;
     final locApproved = snapshot.approvedLocationRequests;
     final locRejectedOrRevoked = snapshot.rejectedLocationRequests;
 
-    final cards = isUsersView
+    final cards = isEmailsView
         ? [
             _StatCardData(
-              title: 'Total Customers',
-              subtitle: '${snapshot.adminsCount} portal admin(s)',
-              count: snapshot.totalCustomersCount,
-              icon: Icons.groups_outlined,
+              title: 'Total Emails',
+              subtitle: 'All logged notifications',
+              count: snapshot.emailLogs.length,
+              icon: Icons.mail_outline_rounded,
               color: _AdminColors.bronze,
               bgColor: _AdminColors.champagne,
             ),
             _StatCardData(
-              title: 'Pending Registrations',
-              subtitle: 'Awaiting registration approval',
-              count: snapshot.pendingRegistrationCount,
+              title: 'Delivered (Sent)',
+              subtitle: 'Dispatched via Resend',
+              count: snapshot.emailLogs
+                  .where((e) => e.status == 'Sent')
+                  .length,
+              icon: Icons.mark_email_read_outlined,
+              color: const Color(0xFF15803D),
+              bgColor: const Color(0xFFDCFCE7),
+            ),
+            _StatCardData(
+              title: 'Pending Delivery',
+              subtitle: 'Queued notifications',
+              count: snapshot.emailLogs
+                  .where((e) => e.status == 'Pending')
+                  .length,
+              icon: Icons.schedule_send_outlined,
+              color: const Color(0xFFC2410C),
+              bgColor: const Color(0xFFFFF7ED),
+            ),
+            _StatCardData(
+              title: 'Failed Deliveries',
+              subtitle: 'Requires attention',
+              count: snapshot.failedEmailLogsCount,
+              icon: Icons.error_outline_rounded,
+              color: const Color(0xFFB91C1C),
+              bgColor: const Color(0xFFFEF2F2),
+            ),
+          ]
+        : [
+            _StatCardData(
+              title: 'All Minerals Requests',
+              subtitle: 'Total submitted requests',
+              count: locTotal,
+              icon: Icons.pin_drop_outlined,
+              color: _AdminColors.bronze,
+              bgColor: _AdminColors.champagne,
+            ),
+            _StatCardData(
+              title: 'Pending Review',
+              subtitle: 'Awaiting passkey approval',
+              count: locPending,
               icon: Icons.hourglass_top_rounded,
               color: const Color(0xFFC2410C),
               bgColor: const Color(0xFFFFF7ED),
             ),
             _StatCardData(
-              title: 'Approved Customers',
-              subtitle: 'Verified & active access',
-              count: snapshot.approvedCustomersCount,
-              icon: Icons.verified_user_outlined,
+              title: 'Approved Access',
+              subtitle: 'Passkey issued & emailed',
+              count: locApproved,
+              icon: Icons.verified_outlined,
               color: const Color(0xFF15803D),
               bgColor: const Color(0xFFDCFCE7),
             ),
             _StatCardData(
-              title: 'Rejected Customers',
-              subtitle: '${snapshot.suspendedUsersCount} suspended',
-              count: snapshot.rejectedCustomersCount,
-              icon: Icons.person_off_outlined,
-              color: const Color(0xFFB91C1C),
-              bgColor: const Color(0xFFFEF2F2),
+              title: 'Rejected / Revoked',
+              subtitle: 'Denied or revoked access',
+              count: locRejectedOrRevoked,
+              icon: Icons.block_rounded,
+              color: const Color(0xFF475569),
+              bgColor: const Color(0xFFF1F5F9),
             ),
-          ]
-        : isEmailsView
-            ? [
-                _StatCardData(
-                  title: 'Total Emails',
-                  subtitle: 'All logged notifications',
-                  count: snapshot.emailLogs.length,
-                  icon: Icons.mail_outline_rounded,
-                  color: _AdminColors.bronze,
-                  bgColor: _AdminColors.champagne,
-                ),
-                _StatCardData(
-                  title: 'Delivered (Sent)',
-                  subtitle: 'Dispatched via Resend',
-                  count: snapshot.emailLogs
-                      .where((e) => e.status == 'Sent')
-                      .length,
-                  icon: Icons.mark_email_read_outlined,
-                  color: const Color(0xFF15803D),
-                  bgColor: const Color(0xFFDCFCE7),
-                ),
-                _StatCardData(
-                  title: 'Pending Delivery',
-                  subtitle: 'Queued notifications',
-                  count: snapshot.emailLogs
-                      .where((e) => e.status == 'Pending')
-                      .length,
-                  icon: Icons.schedule_send_outlined,
-                  color: const Color(0xFFC2410C),
-                  bgColor: const Color(0xFFFFF7ED),
-                ),
-                _StatCardData(
-                  title: 'Failed Deliveries',
-                  subtitle: 'Requires attention',
-                  count: snapshot.failedEmailLogsCount,
-                  icon: Icons.error_outline_rounded,
-                  color: const Color(0xFFB91C1C),
-                  bgColor: const Color(0xFFFEF2F2),
-                ),
-              ]
-            : [
-                _StatCardData(
-                  title: 'All Minerals Requests',
-                  subtitle: 'Total submitted requests',
-                  count: locTotal,
-                  icon: Icons.pin_drop_outlined,
-                  color: _AdminColors.bronze,
-                  bgColor: _AdminColors.champagne,
-                ),
-                _StatCardData(
-                  title: 'Pending Minerals Requests',
-                  subtitle: 'Awaiting passkey approval',
-                  count: locPending,
-                  icon: Icons.hourglass_top_rounded,
-                  color: const Color(0xFFC2410C),
-                  bgColor: const Color(0xFFFFF7ED),
-                ),
-                _StatCardData(
-                  title: 'Approved Minerals Requests',
-                  subtitle: 'Passkey issued & active',
-                  count: locApproved,
-                  icon: Icons.verified_outlined,
-                  color: const Color(0xFF15803D),
-                  bgColor: const Color(0xFFDCFCE7),
-                ),
-                _StatCardData(
-                  title: 'Rejected / Revoked',
-                  subtitle: 'Denied or revoked access',
-                  count: locRejectedOrRevoked,
-                  icon: Icons.block_rounded,
-                  color: const Color(0xFF475569),
-                  bgColor: const Color(0xFFF1F5F9),
-                ),
-              ];
+          ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1625,12 +1562,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     bool useCustomExpiry = false;
     DateTime customExpiry = DateTime.now().add(const Duration(days: 30));
 
-    final siblingPending = (_snapshot?.locationRequests ?? const [])
-        .where((r) =>
-            r.userId == req.userId &&
-            r.status == 'Pending' &&
-            r.id != req.id)
-        .toList();
+    final targetEmailLower = req.userEmail.trim().toLowerCase();
+    final siblingPending = targetEmailLower.isEmpty
+        ? const <LocationAccessRequestRecord>[]
+        : (_snapshot?.locationRequests ?? const [])
+            .where((r) =>
+                r.userEmail.trim().toLowerCase() == targetEmailLower &&
+                r.status == 'Pending' &&
+                r.id != req.id)
+            .toList();
     bool batchApproveSiblings = siblingPending.isNotEmpty;
 
     final confirmed = await _showLtrDialog<bool>(
@@ -1646,10 +1586,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _kvLine('Request ID', req.id),
-                    _kvLine('Customer / User', req.userName),
+                    _kvLine('Customer Name', req.userName),
+                    if (req.mobileNumber.isNotEmpty)
+                      _kvLine('Phone Number', req.mobileNumber),
                     if (req.userEmail.isNotEmpty)
                       _kvLine('Customer Email', req.userEmail),
-                    _kvLine('User ID', req.userId),
                     _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
                     _kvLine('Location', req.locationName),
                     if (req.region.isNotEmpty) _kvLine('Region', req.region),
@@ -1936,12 +1877,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _kvLine('Request ID', req.id),
-                _kvLine('Customer / User', req.userName),
-                _kvLine('User ID', req.userId),
+                _kvLine('Customer Name', req.userName),
+                if (req.userId.isNotEmpty) _kvLine('Reference ID', req.userId),
                 if (req.userEmail.isNotEmpty)
                   _kvLine('Customer Email', req.userEmail),
                 if (req.mobileNumber.isNotEmpty)
-                  _kvLine('Mobile Number', req.mobileNumber),
+                  _kvLine('Phone Number', req.mobileNumber),
                 _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
                 _kvLine('Requested Location', req.locationName),
                 _kvLine(
@@ -2171,7 +2112,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Mineral Location Access Requests',
+                          '11 Minerals Access Requests',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -2324,10 +2265,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         dataRowMaxHeight: 112,
         columns: const [
           DataColumn(label: Text('REQUEST ID', style: _thStyle)),
-          DataColumn(label: Text('CUSTOMER / USER', style: _thStyle)),
+          DataColumn(label: Text('CUSTOMER NAME', style: _thStyle)),
+          DataColumn(label: Text('PHONE NUMBER', style: _thStyle)),
+          DataColumn(label: Text('EMAIL', style: _thStyle)),
           DataColumn(label: Text('MINERAL', style: _thStyle)),
-          DataColumn(label: Text('REQUESTED LOCATION', style: _thStyle)),
-          DataColumn(label: Text('REQUESTED AT', style: _thStyle)),
+          DataColumn(label: Text('REQUESTED DATE', style: _thStyle)),
           DataColumn(label: Text('STATUS', style: _thStyle)),
           DataColumn(label: Text('ACTIONS', style: _thStyle)),
         ],
@@ -2349,75 +2291,59 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               DataCell(
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 210),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        req.userName,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                          color: _AdminColors.ink,
-                        ),
-                      ),
-                      if (req.mobileNumber.isNotEmpty)
-                        Text(
-                          req.mobileNumber,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            color: _AdminColors.inkMuted,
-                          ),
-                        ),
-                      const SizedBox(height: 2),
-                      Tooltip(
-                        message: req.userId,
-                        child: Text(
-                          'ID: ${_shortUuid(req.userId)}',
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: _AdminColors.inkSubtle,
-                          ),
-                        ),
-                      ),
-                    ],
+                  constraints: const BoxConstraints(maxWidth: 180),
+                  child: Text(
+                    req.userName,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                      color: _AdminColors.ink,
+                    ),
                   ),
                 ),
               ),
-              DataCell(_buildMineralChips([req.mineralKey], maxCompact: 1)),
+              DataCell(
+                Text(
+                  req.mobileNumber.isNotEmpty ? req.mobileNumber : '—',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: _AdminColors.inkMuted,
+                  ),
+                ),
+              ),
               DataCell(
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 210),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
+                  child: Text(
+                    req.userEmail.isNotEmpty ? req.userEmail : '—',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: _AdminColors.inkMuted,
+                    ),
+                  ),
+                ),
+              ),
+              DataCell(
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildMineralChips([req.mineralKey], maxCompact: 1),
+                    if (req.locationName.isNotEmpty) ...[
+                      const SizedBox(height: 3),
                       Text(
                         req.locationName,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontFamily: 'NotoKufi',
-                          fontWeight: FontWeight.w600,
-                          fontSize: 12.5,
-                          color: _AdminColors.ink,
+                          fontSize: 11,
+                          color: _AdminColors.inkSubtle,
                         ),
                       ),
-                      if (req.region.isNotEmpty)
-                        Text(
-                          req.region,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'NotoKufi',
-                            fontSize: 11,
-                            color: _AdminColors.inkSubtle,
-                          ),
-                        ),
                     ],
-                  ),
+                  ],
                 ),
               ),
               DataCell(
@@ -2533,12 +2459,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           ),
                         ),
                         Text(
-                          'Req: ${_shortUuid(req.id)}  •  User: ${_shortUuid(req.userId)}',
+                          'Req: ${_shortUuid(req.id)}${req.userEmail.isNotEmpty ? '  •  ${req.userEmail}' : ''}',
                           style: const TextStyle(
                             fontSize: 11.5,
                             color: _AdminColors.inkSubtle,
                           ),
                         ),
+                        if (req.mobileNumber.isNotEmpty)
+                          Text(
+                            req.mobileNumber,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: _AdminColors.inkMuted,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -2708,1067 +2642,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Section 1: User Management Dashboard
-  // ---------------------------------------------------------------------------
-
-  Future<void> _approveCustomerRegistration(AdminManagedUser user) async {
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Verify & Approve Customer Account'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _kvLine('Full Name', user.fullName),
-              _kvLine('Email', user.email),
-              _kvLine(
-                'Mobile Number',
-                user.mobileNumber.isNotEmpty ? user.mobileNumber : 'Not provided',
-              ),
-              _kvLine('User ID', user.id),
-              const SizedBox(height: 10),
-              const Text(
-                'Verifying this customer confirms their account, activates sign-in and 11 Minerals access requests, and automatically sends a confirmation email to their registered email address.',
-                style: TextStyle(fontSize: 13, height: 1.4),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF15803D),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.verified_user_outlined, size: 18),
-            label: const Text('Verify & Approve'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    try {
-      final res = await _service.reviewCustomerRegistration(
-        targetUserId: user.id,
-        decision: 'APPROVE',
-      );
-      if (!mounted) return;
-      if (res.duplicatePrevented) {
-        _showToast(res.message);
-      } else if (res.emailSent) {
-        _showToast(
-            'Customer account verified & confirmation email sent to ${user.email}.');
-      } else {
-        _showToast(
-          'Customer account verified, but email failed: ${res.emailError ?? 'Unknown'}',
-          isError: true,
-        );
-      }
-      await _loadDashboardData(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      _showToast('Failed to verify customer: $e', isError: true);
-    }
-  }
-
-  Future<void> _rejectCustomerRegistration(AdminManagedUser user) async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Reject Customer Registration'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Reject registration for ${user.fullName} (${user.email})? They will remain blocked from protected customer features and receive a rejection email.',
-                style: const TextStyle(fontSize: 13.5, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Rejection Reason (Optional)',
-                  hintText: 'Include an optional note for the customer',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB91C1C),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.person_off_outlined, size: 18),
-            label: const Text('Reject & Send Email'),
-          ),
-        ],
-      ),
-    );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (confirmed != true) return;
-
-    try {
-      final res = await _service.reviewCustomerRegistration(
-        targetUserId: user.id,
-        decision: 'REJECT',
-        rejectionReason: reason.isEmpty ? null : reason,
-      );
-      if (!mounted) return;
-      if (res.duplicatePrevented) {
-        _showToast(res.message);
-      } else if (res.emailSent) {
-        _showToast('Customer rejected & notification sent to ${user.email}.');
-      } else {
-        _showToast(
-          'Customer rejected, but email failed: ${res.emailError ?? 'Unknown'}',
-          isError: true,
-        );
-      }
-      await _loadDashboardData(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      _showToast('Failed to reject customer: $e', isError: true);
-    }
-  }
-
-  Future<void> _deleteCustomerAccountDialog(AdminManagedUser user) async {
-    final reasonCtrl = TextEditingController();
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete Customer Account'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Permanently delete ${user.fullName} (${user.email}) and all of their location access requests? A notification email will automatically be sent to ${user.email}. This action cannot be undone.',
-                style: const TextStyle(fontSize: 13.5, height: 1.4),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Deletion Reason (Optional)',
-                  hintText: 'Include an optional explanation in the email',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFB91C1C),
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.delete_outline_rounded, size: 18),
-            label: const Text('Delete & Send Email'),
-          ),
-        ],
-      ),
-    );
-    final reason = reasonCtrl.text.trim();
-    reasonCtrl.dispose();
-    if (confirmed != true) return;
-
-    try {
-      final res = await _service.deleteCustomerAccount(
-        targetUserId: user.id,
-        reason: reason.isEmpty ? null : reason,
-      );
-      if (!mounted) return;
-      if (res.emailSent) {
-        _showToast(
-          'Customer deleted & notification email sent to ${user.email}.',
-        );
-      } else {
-        _showToast(
-          'Customer deleted, but email delivery failed: ${res.emailError ?? 'Unknown'}',
-          isError: true,
-        );
-      }
-      await _loadDashboardData(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      _showToast('Failed to delete customer: $e', isError: true);
-    }
-  }
-
-  Future<void> _confirmAndRunUserAction({
-    required AdminManagedUser user,
-    required String action,
-    required String dialogTitle,
-    required String dialogBody,
-    required String confirmLabel,
-    Color confirmColor = _AdminColors.bronze,
-    required String successToast,
-  }) async {
-    final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: Text(dialogTitle),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Text(
-            dialogBody,
-            style: const TextStyle(fontSize: 13.5, height: 1.45),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: confirmColor,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(confirmLabel),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-
-    try {
-      await _service.manageUserAccount(
-        targetUserId: user.id,
-        action: action,
-      );
-      if (!mounted) return;
-      _showToast(successToast);
-      await _loadDashboardData(silent: true);
-    } catch (e) {
-      if (!mounted) return;
-      _showToast('Failed to update user: $e', isError: true);
-    }
-  }
-
-
-  Future<void> _showUserDetailsDialog(
-    AdminManagedUser user,
-    List<LocationAccessRequestRecord> allRequests,
-  ) async {
-    final userRequests =
-        allRequests.where((r) => r.userId == user.id).toList();
-    final isSelf = _service.currentUser?.id == user.id;
-
-    await _showLtrDialog<void>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('User Account Details'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _kvLine('Full Name', user.fullName),
-                _kvLine('Email', user.email),
-                _kvLine(
-                  'Mobile Number',
-                  user.mobileNumber.isNotEmpty ? user.mobileNumber : 'Not provided',
-                ),
-                _kvLine('User ID', user.id),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      const SizedBox(
-                        width: 135,
-                        child: Text(
-                          'Role & Status:',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                            color: Color(0xFF475569),
-                          ),
-                        ),
-                      ),
-                      _buildUserRoleBadge(user),
-                      const SizedBox(width: 8),
-                      _buildStatusPill(user.accountStatusLabel),
-                    ],
-                  ),
-                ),
-                _kvLine('Registered At', _formatDateTime(user.createdAt)),
-                _kvLine(
-                  'Email Confirmed',
-                  user.emailConfirmedAt != null
-                      ? _formatDateTime(user.emailConfirmedAt!)
-                      : 'Not verified yet',
-                ),
-                _kvLine(
-                  'Last Sign-In',
-                  user.lastSignInAt != null
-                      ? _formatDateTime(user.lastSignInAt!)
-                      : 'Never signed in',
-                ),
-                if (!user.isAdmin) ...[
-                  _kvLine('Registration Approval', user.approvalStatus),
-                  if ((user.rejectionReason ?? '').isNotEmpty)
-                    _kvLine('Rejection Reason', user.rejectionReason!),
-                ],
-                const Divider(height: 22),
-                Text(
-                  'Location Access Requests (${userRequests.length})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 13.5,
-                    color: _AdminColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                if (userRequests.isEmpty)
-                  const Text(
-                    'This user has not submitted any coordinate access requests yet.',
-                    style: TextStyle(fontSize: 12.5, color: _AdminColors.inkMuted),
-                  )
-                else
-                  ...userRequests.take(10).map(
-                        (r) => Container(
-                          margin: const EdgeInsets.only(bottom: 8),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: _AdminColors.surfaceWarm,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: _AdminColors.border),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '${_mineralDisplay(r.mineralKey)} — ${r.locationName}',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: _AdminColors.ink,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Requested: ${_formatDateTime(r.requestedAt)}',
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: _AdminColors.inkSubtle,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              _buildStatusPill(r.status),
-                            ],
-                          ),
-                        ),
-                      ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          if (!isSelf && !user.isAdmin && user.approvalStatus != 'Approved')
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF15803D),
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _approveCustomerRegistration(user);
-              },
-              icon: const Icon(Icons.verified_user_outlined, size: 17),
-              label: const Text('Verify & Approve'),
-            ),
-          if (!isSelf && !user.isAdmin && user.approvalStatus == 'Pending')
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB91C1C),
-              ),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _rejectCustomerRegistration(user);
-              },
-              icon: const Icon(Icons.person_off_outlined, size: 17),
-              label: const Text('Reject'),
-            ),
-          if (!user.isEmailConfirmed && user.approvalStatus == 'Approved')
-            ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF15803D),
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _confirmAndRunUserAction(
-                  user: user,
-                  action: 'CONFIRM_EMAIL',
-                  dialogTitle: 'Verify User Email',
-                  dialogBody:
-                      'Confirm email address for ${user.email} and send a confirmation email?',
-                  confirmLabel: 'Verify Email',
-                  confirmColor: const Color(0xFF15803D),
-                  successToast: '${user.email} verified & emailed.',
-                );
-              },
-              icon: const Icon(Icons.mark_email_read_outlined, size: 17),
-              label: const Text('Verify Email'),
-            ),
-          if (!isSelf && !user.isAdmin)
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFB91C1C),
-              ),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _deleteCustomerAccountDialog(user);
-              },
-              icon: const Icon(Icons.delete_outline_rounded, size: 17),
-              label: const Text('Delete'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildUserRoleBadge(AdminManagedUser user) {
-    final isSuper = user.adminRole == 'super_admin';
-    final bg = user.isAdmin
-        ? (isSuper ? const Color(0xFF3A2316) : _AdminColors.champagne)
-        : const Color(0xFFF1F5F9);
-    final fg = user.isAdmin
-        ? (isSuper ? const Color(0xFFF6D38C) : _AdminColors.bronzeDeep)
-        : const Color(0xFF475569);
-    final border = user.isAdmin
-        ? (isSuper
-            ? const Color(0xFF6B442A)
-            : _AdminColors.gold.withValues(alpha: 0.6))
-        : const Color(0xFFCBD5E1);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        user.roleLabel,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: fg,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildUserManagementSection(
-      AdminDashboardSnapshot snapshot, bool isDesktop) {
-    final q = _userSearchQuery.trim().toLowerCase();
-    final filtered = snapshot.users.where((u) {
-      if (_userRoleFilter == 'Admin' && !u.isAdmin) return false;
-      if (_userRoleFilter == 'Customer' && u.isAdmin) return false;
-      if (_userStatusFilter != 'All' &&
-          u.accountStatusLabel != _userStatusFilter) {
-        return false;
-      }
-      if (q.isNotEmpty) {
-        final match = u.fullName.toLowerCase().contains(q) ||
-            u.email.toLowerCase().contains(q) ||
-            u.mobileNumber.toLowerCase().contains(q) ||
-            u.id.toLowerCase().contains(q);
-        if (!match) return false;
-      }
-      return true;
-    }).toList();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (snapshot.userSchemaMissing)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFFBEB),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFFCD34D)),
-            ),
-            child: const Row(
-              children: [
-                Icon(Icons.warning_amber_rounded, color: Color(0xFFB45309)),
-                SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Supabase migration 004_admin_user_management.sql is not applied yet. Run it in Supabase SQL Editor to enable full user management.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF92400E),
-                      height: 1.4,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        _buildSurfaceCard(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Registered Users & Role Directory',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: _AdminColors.ink,
-                          ),
-                        ),
-                      ),
-                      _buildSectionCountBadge(filtered.length, 'user'),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: isDesktop ? 310 : double.infinity,
-                        child: TextField(
-                          controller: _userSearchController,
-                          onChanged: (v) =>
-                              setState(() => _userSearchQuery = v),
-                          decoration: InputDecoration(
-                            hintText:
-                                'Search name, email, mobile number, or user ID...',
-                            prefixIcon:
-                                const Icon(Icons.search_rounded, size: 20),
-                            suffixIcon: _userSearchQuery.isNotEmpty
-                                ? IconButton(
-                                    icon: const Icon(Icons.clear, size: 18),
-                                    onPressed: () {
-                                      _userSearchController.clear();
-                                      setState(() => _userSearchQuery = '');
-                                    },
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 170,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _userRoleFilter,
-                          isExpanded: true,
-                          isDense: true,
-                          decoration: const InputDecoration(labelText: 'Role'),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'All',
-                              child: Text('All Roles',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Customer',
-                              child: Text('Customer',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Admin',
-                              child: Text('Admin',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                          onChanged: (v) =>
-                              setState(() => _userRoleFilter = v ?? 'All'),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 190,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _userStatusFilter,
-                          isExpanded: true,
-                          isDense: true,
-                          decoration:
-                              const InputDecoration(labelText: 'Account Status'),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'All',
-                              child: Text('All Statuses',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Pending',
-                              child: Text('Pending Approval',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Active',
-                              child: Text('Approved / Active',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Rejected',
-                              child: Text('Rejected',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Unverified',
-                              child: Text('Unverified',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Suspended',
-                              child: Text('Suspended',
-                                  overflow: TextOverflow.ellipsis),
-                            ),
-                          ],
-                          onChanged: (v) =>
-                              setState(() => _userStatusFilter = v ?? 'All'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1, color: _AdminColors.border),
-            if (filtered.isEmpty)
-              _buildEmptyState(
-                icon: Icons.manage_accounts_outlined,
-                title: 'No Matching Users Found',
-                subtitle: _userSearchQuery.isNotEmpty ||
-                        _userRoleFilter != 'All' ||
-                        _userStatusFilter != 'All'
-                    ? 'Try clearing your search or filter criteria.'
-                    : 'Registered customers and portal administrators will appear here.',
-              )
-            else if (isDesktop)
-              _buildUsersDesktopTable(filtered, snapshot.locationRequests)
-            else
-              _buildUsersMobileList(filtered, snapshot.locationRequests),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildUsersDesktopTable(
-    List<AdminManagedUser> users,
-    List<LocationAccessRequestRecord> allRequests,
-  ) {
-    final currentUid = _service.currentUser?.id;
-    return _buildResponsiveDataTable(
-      controller: _userHorizontalCtrl,
-      child: DataTable(
-        columnSpacing: 16,
-        horizontalMargin: 18,
-        headingRowHeight: 46,
-        dividerThickness: 0.8,
-        headingRowColor: WidgetStateProperty.all(_AdminColors.surfaceWarm),
-        dataRowMinHeight: 70,
-        dataRowMaxHeight: 112,
-        columns: const [
-          DataColumn(label: Text('USER', style: _thStyle)),
-          DataColumn(label: Text('MOBILE', style: _thStyle)),
-          DataColumn(label: Text('ROLE', style: _thStyle)),
-          DataColumn(label: Text('STATUS', style: _thStyle)),
-          DataColumn(label: Text('REQUESTS', style: _thStyle)),
-          DataColumn(label: Text('JOINED', style: _thStyle)),
-          DataColumn(label: Text('ACTIONS', style: _thStyle)),
-        ],
-        rows: users.map((u) {
-          final isSelf = currentUid == u.id;
-          final initial = u.fullName.isNotEmpty
-              ? u.fullName[0].toUpperCase()
-              : (u.email.isNotEmpty ? u.email[0].toUpperCase() : '?');
-          return DataRow(
-            cells: [
-              DataCell(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircleAvatar(
-                      radius: 16,
-                      backgroundColor: _AdminColors.champagne,
-                      child: Text(
-                        initial,
-                        style: const TextStyle(
-                          color: _AdminColors.bronzeDeep,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 210),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            u.fullName,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                              color: _AdminColors.ink,
-                            ),
-                          ),
-                          Text(
-                            u.email,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              color: _AdminColors.inkMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              DataCell(
-                Text(
-                  u.mobileNumber.isNotEmpty ? u.mobileNumber : '—',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    color: _AdminColors.inkMuted,
-                  ),
-                ),
-              ),
-              DataCell(_buildUserRoleBadge(u)),
-              DataCell(_buildStatusPill(u.accountStatusLabel)),
-              DataCell(
-                Text(
-                  '${u.totalRequests} total (${u.pendingRequests} pending / ${u.approvedRequests} approved)',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: _AdminColors.inkMuted,
-                  ),
-                ),
-              ),
-              DataCell(
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _formatDateTime(u.createdAt),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: _AdminColors.inkMuted,
-                      ),
-                    ),
-                    Text(
-                      u.lastSignInAt != null
-                          ? 'Last: ${_formatDateTime(u.lastSignInAt!)}'
-                          : 'Never signed in',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: _AdminColors.inkSubtle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              DataCell(
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildTableActionIcon(
-                      tooltip: 'View User Details',
-                      icon: Icons.visibility_outlined,
-                      color: const Color(0xFF334155),
-                      onPressed: () => _showUserDetailsDialog(u, allRequests),
-                    ),
-                    if (!isSelf && !u.isAdmin && u.approvalStatus != 'Approved')
-                      _buildTableActionIcon(
-                        tooltip: 'Verify & Approve Customer Account',
-                        icon: Icons.verified_user_outlined,
-                        color: const Color(0xFF15803D),
-                        onPressed: () => _approveCustomerRegistration(u),
-                      ),
-                    if (!isSelf && !u.isAdmin && u.approvalStatus == 'Pending')
-                      _buildTableActionIcon(
-                        tooltip: 'Reject Customer Registration',
-                        icon: Icons.person_off_outlined,
-                        color: const Color(0xFFB91C1C),
-                        onPressed: () => _rejectCustomerRegistration(u),
-                      ),
-                    if (!u.isEmailConfirmed && u.approvalStatus == 'Approved')
-                      _buildTableActionIcon(
-                        tooltip: 'Verify User Email',
-                        icon: Icons.mark_email_read_outlined,
-                        color: const Color(0xFF15803D),
-                        onPressed: () => _confirmAndRunUserAction(
-                          user: u,
-                          action: 'CONFIRM_EMAIL',
-                          dialogTitle: 'Verify User Email',
-                          dialogBody:
-                              'Confirm email address for ${u.email} and send a confirmation email?',
-                          confirmLabel: 'Verify Email',
-                          confirmColor: const Color(0xFF15803D),
-                          successToast: '${u.email} verified & emailed.',
-                        ),
-                      ),
-                    if (!isSelf)
-                      _buildTableActionIcon(
-                        tooltip: u.isSuspended
-                            ? 'Reactivate User'
-                            : 'Suspend User',
-                        icon: u.isSuspended
-                            ? Icons.check_circle_outline
-                            : Icons.block_rounded,
-                        color: u.isSuspended
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFFB91C1C),
-                        onPressed: () => _confirmAndRunUserAction(
-                          user: u,
-                          action: u.isSuspended ? 'UNSUSPEND' : 'SUSPEND',
-                          dialogTitle: u.isSuspended
-                              ? 'Reactivate User'
-                              : 'Suspend User',
-                          dialogBody: u.isSuspended
-                              ? 'Allow ${u.email} to sign in and submit requests again?'
-                              : 'Suspend ${u.email}? They will be blocked from signing in until reactivated.',
-                          confirmLabel:
-                              u.isSuspended ? 'Reactivate' : 'Suspend',
-                          confirmColor: u.isSuspended
-                              ? const Color(0xFF15803D)
-                              : const Color(0xFFB91C1C),
-                          successToast: u.isSuspended
-                              ? '${u.email} reactivated.'
-                              : '${u.email} suspended.',
-                        ),
-                      ),
-                    if (!isSelf && !u.isAdmin)
-                      _buildTableActionIcon(
-                        tooltip: 'Delete Customer Account',
-                        icon: Icons.delete_outline_rounded,
-                        color: const Color(0xFFB91C1C),
-                        onPressed: () => _deleteCustomerAccountDialog(u),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _buildUsersMobileList(
-    List<AdminManagedUser> users,
-    List<LocationAccessRequestRecord> allRequests,
-  ) {
-    final currentUid = _service.currentUser?.id;
-    return ListView.separated(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: users.length,
-      separatorBuilder: (_, __) =>
-          const Divider(height: 1, color: _AdminColors.border),
-      itemBuilder: (context, index) {
-        final u = users[index];
-        final isSelf = currentUid == u.id;
-        return Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          u.fullName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14.5,
-                            color: _AdminColors.ink,
-                          ),
-                        ),
-                        Text(
-                          u.email,
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            color: _AdminColors.inkMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  _buildStatusPill(u.accountStatusLabel),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _buildUserRoleBadge(u),
-                  if (u.mobileNumber.isNotEmpty)
-                    Text(
-                      u.mobileNumber,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: _AdminColors.inkMuted,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Requests: ${u.totalRequests} (${u.pendingRequests} pending, ${u.approvedRequests} approved)',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: _AdminColors.inkMuted,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: () => _showUserDetailsDialog(u, allRequests),
-                    icon: const Icon(Icons.visibility_outlined, size: 16),
-                    label: const Text('Details'),
-                  ),
-                  if (!isSelf && !u.isAdmin && u.approvalStatus != 'Approved')
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF15803D),
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () => _approveCustomerRegistration(u),
-                      icon: const Icon(Icons.verified_user_outlined, size: 16),
-                      label: const Text('Verify & Approve'),
-                    ),
-                  if (!isSelf && !u.isAdmin && u.approvalStatus == 'Pending')
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFB91C1C),
-                      ),
-                      onPressed: () => _rejectCustomerRegistration(u),
-                      icon: const Icon(Icons.person_off_outlined, size: 16),
-                      label: const Text('Reject'),
-                    ),
-                  if (!u.isEmailConfirmed && u.approvalStatus == 'Approved')
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF15803D),
-                        foregroundColor: Colors.white,
-                      ),
-                      onPressed: () => _confirmAndRunUserAction(
-                        user: u,
-                        action: 'CONFIRM_EMAIL',
-                        dialogTitle: 'Verify User Email',
-                        dialogBody:
-                            'Confirm email address for ${u.email} and send a confirmation email?',
-                        confirmLabel: 'Verify Email',
-                        confirmColor: const Color(0xFF15803D),
-                        successToast: '${u.email} verified & emailed.',
-                      ),
-                      icon: const Icon(Icons.mark_email_read_outlined, size: 16),
-                      label: const Text('Verify'),
-                    ),
-                  if (!isSelf)
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: u.isSuspended
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFFB91C1C),
-                      ),
-                      onPressed: () => _confirmAndRunUserAction(
-                        user: u,
-                        action: u.isSuspended ? 'UNSUSPEND' : 'SUSPEND',
-                        dialogTitle:
-                            u.isSuspended ? 'Reactivate User' : 'Suspend User',
-                        dialogBody: u.isSuspended
-                            ? 'Allow ${u.email} to sign in again?'
-                            : 'Suspend ${u.email}?',
-                        confirmLabel: u.isSuspended ? 'Reactivate' : 'Suspend',
-                        confirmColor: u.isSuspended
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFFB91C1C),
-                        successToast: u.isSuspended
-                            ? '${u.email} reactivated.'
-                            : '${u.email} suspended.',
-                      ),
-                      child: Text(u.isSuspended ? 'Reactivate' : 'Suspend'),
-                    ),
-                  if (!isSelf && !u.isAdmin)
-                    OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: const Color(0xFFB91C1C),
-                      ),
-                      onPressed: () => _deleteCustomerAccountDialog(u),
-                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: const Text('Delete'),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // Section 2: Email Notification Status Tab (Resend Delivery Monitoring)
+  // Section 1: Email Notification Status Tab (Resend Delivery Monitoring)
   // ---------------------------------------------------------------------------
 
   Widget _buildEmailLogsSection(

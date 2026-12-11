@@ -181,7 +181,10 @@ class MineralAccessService {
     if (raw is Map) {
       return Map<String, dynamic>.from(raw);
     }
-    return const {'success': false, 'message': 'Unexpected Edge Function response.'};
+    return const {
+      'success': false,
+      'message': 'Unexpected Edge Function response.'
+    };
   }
 
   Future<UnlockedMineralSession?> revalidateSessionAccess(
@@ -1241,16 +1244,16 @@ class MineralAccessService {
     final channel = _client.channel('my-location-requests-${user.id}-$seq');
     channel
         .onPostgresChanges(
-          event: PostgresChangeEvent.all,
-          schema: 'public',
-          table: 'mineral_location_access_requests',
-          filter: PostgresChangeFilter(
-            type: PostgresChangeFilterType.eq,
-            column: 'user_id',
-            value: user.id,
-          ),
-          callback: (_) => onChanged(),
-        )
+      event: PostgresChangeEvent.all,
+      schema: 'public',
+      table: 'mineral_location_access_requests',
+      filter: PostgresChangeFilter(
+        type: PostgresChangeFilterType.eq,
+        column: 'user_id',
+        value: user.id,
+      ),
+      callback: (_) => onChanged(),
+    )
         .subscribe((status, error) {
       if (error != null) {
         debugPrint('Customer realtime warning: $error');
@@ -1311,8 +1314,8 @@ class MineralAccessService {
         'rejection_reason': rejectionReason.trim(),
     });
     if (data['success'] != true) {
-      throw Exception(
-          data['message']?.toString() ?? 'Failed to review customer registration.');
+      throw Exception(data['message']?.toString() ??
+          'Failed to review customer registration.');
     }
     return AdminActionResult(
       success: true,
@@ -1366,7 +1369,8 @@ class MineralAccessService {
     }
     return AdminPasskeyApprovalResult(
       success: true,
-      approvedCount: (data['approved_count'] as num?)?.toInt() ?? requestIds.length,
+      approvedCount:
+          (data['approved_count'] as num?)?.toInt() ?? requestIds.length,
       passkeyHint: data['passkey_hint']?.toString(),
       expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
       emailSent: data['email_sent'] == true,
@@ -2130,8 +2134,7 @@ class LocationAccessRequestRecord {
           DateTime.tryParse(json['passkey_verified_at']?.toString() ?? ''),
       passkeyHint: pk?['passkey_hint']?.toString(),
       passkeyStatus: pk?['status']?.toString(),
-      passkeyExpiresAt:
-          DateTime.tryParse(pk?['expires_at']?.toString() ?? ''),
+      passkeyExpiresAt: DateTime.tryParse(pk?['expires_at']?.toString() ?? ''),
     );
   }
 }

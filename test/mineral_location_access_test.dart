@@ -183,152 +183,133 @@ void main() {
       expect(snapshot.pendingLocationRequests, 1);
     });
 
-    test('AdminManagedUser.fromJson & snapshot user KPI counts work accurately',
+    test('No-login guest validation, MineralAccessGateResult & EmailNotificationLogRecord work accurately',
         () {
-      final activeCustomer = AdminManagedUser.fromJson({
-        'user_id': 'u1',
-        'email': 'customer@example.com',
-        'full_name': 'Faisal',
-        'mobile_number': '+966501112233',
-        'is_admin': false,
-        'email_confirmed_at': '2026-12-01T00:00:00Z',
-        'created_at': '2026-12-01T00:00:00Z',
-        'total_requests': 4,
-        'pending_requests': 1,
-        'approved_requests': 2,
-      });
-      final unverifiedCustomer = AdminManagedUser.fromJson({
-        'user_id': 'u2',
-        'email': 'new@example.com',
-        'full_name': 'Noura',
-        'is_admin': false,
-        'created_at': '2026-12-05T00:00:00Z',
-      });
-      final suspendedAdmin = AdminManagedUser.fromJson({
-        'user_id': 'u3',
-        'email': 'admin2@example.com',
-        'full_name': 'Admin Two',
-        'is_admin': true,
-        'admin_role': 'admin',
-        'email_confirmed_at': '2026-12-01T00:00:00Z',
-        'banned_until': '2099-12-31T23:59:59Z',
-        'created_at': '2026-12-01T00:00:00Z',
-      });
+      expect(MineralAccessService.isValidPhoneNumber('+966 50 123 4567'), isTrue);
+      expect(MineralAccessService.isValidPhoneNumber('0501234567'), isTrue);
+      expect(MineralAccessService.isValidPhoneNumber('12345'), isFalse);
+      expect(MineralAccessService.isValidPhoneNumber('abc1234567'), isFalse);
 
-      expect(activeCustomer.accountStatusLabel, 'Active');
-      expect(activeCustomer.roleLabel, 'Customer');
-      expect(activeCustomer.mobileNumber, '+966501112233');
-      expect(unverifiedCustomer.accountStatusLabel, 'Unverified');
-      expect(suspendedAdmin.accountStatusLabel, 'Suspended');
-      expect(suspendedAdmin.roleLabel, 'Admin');
+      expect(MineralAccessService.emailRegex.hasMatch('visitor@company.com'), isTrue);
+      expect(MineralAccessService.emailRegex.hasMatch('bad-email'), isFalse);
+
+      final gateLocked = MineralAccessGateResult.fromJson({
+        'authorized': false,
+        'status': 'PasskeyRequired',
+        'mineral_key': 'Gold',
+        'passkey_required': true,
+        'default_location_key': 'Gold_0001',
+      });
+      expect(gateLocked.authorized, isFalse);
+      expect(gateLocked.status, 'PasskeyRequired');
+      expect(gateLocked.passkeyRequired, isTrue);
+
+      final gateUnlocked = MineralAccessGateResult.fromJson({
+        'authorized': true,
+        'status': 'Approved',
+        'mineral_key': 'Gold',
+        'passkey_hint': '••••-A7K9',
+        'passkey_expires_at': '2027-01-10T05:00:00Z',
+      });
+      expect(gateUnlocked.authorized, isTrue);
+      expect(gateUnlocked.status, 'Approved');
+      expect(gateUnlocked.passkeyHint, '••••-A7K9');
+
+      final reqPasskey = LocationAccessRequestRecord.fromJson({
+        'id': 'req-pk-1',
+        'user_id': null,
+        'user_name': 'Sami',
+        'user_email': 'sami@example.com',
+        'mobile_number': '+966509998877',
+        'mineral_key': 'Gold',
+        'location_key': 'Gold_0001',
+        'location_name': 'Mahd Ad Dhahab',
+        'region': 'Al Madinah',
+        'status': 'Approved',
+        'requires_passkey': true,
+        'passkey_id': 'pk-1',
+        'requested_at': '2026-12-11T05:00:00Z',
+        '_passkey': {
+          'passkey_hint': '••••-A7K9',
+          'status': 'Active',
+          'expires_at': '2027-01-10T05:00:00Z',
+        },
+      });
+      expect(reqPasskey.userId, '');
+      expect(reqPasskey.needsPasskeyActivation, isTrue);
+      expect(reqPasskey.passkeyHint, '••••-A7K9');
+
+      final emailLog = EmailNotificationLogRecord.fromJson({
+        'id': 'em-1',
+        'event_type': 'MINERAL_REQUEST_APPROVED_PASSKEY',
+        'recipient_email': 'sami@example.com',
+        'subject': 'Your 11 Minerals Access Has Been Approved',
+        'status': 'Sent',
+        'provider_message_id': 're_msg_123',
+        'created_at': '2026-12-11T05:10:00Z',
+      });
+      expect(emailLog.status, 'Sent');
+      expect(emailLog.providerMessageId, 're_msg_123');
 
       final snap = AdminDashboardSnapshot(
         minerals: const [],
         requests: const [],
         passkeys: const [],
-        users: [activeCustomer, unverifiedCustomer, suspendedAdmin],
+        locationRequests: [reqPasskey],
+        emailLogs: [
+          emailLog,
+          EmailNotificationLogRecord(
+            id: 'em-2',
+            eventType: 'MINERAL_REQUEST_REJECTED',
+            recipientEmail: 'rejected@example.com',
+            subject: '11 Minerals Access Request Update',
+            status: 'Failed',
+            errorMessage: 'SMTP error',
+            createdAt: DateTime.utc(2026, 12, 11),
+          ),
+        ],
       );
-      expect(snap.totalUsersCount, 3);
-      expect(snap.activeUsersCount, 1);
-      expect(snap.unverifiedUsersCount, 1);
-      expect(snap.suspendedUsersCount, 1);
-      expect(snap.adminsCount, 1);
+      expect(snap.approvedLocationRequests, 1);
+      expect(snap.failedEmailLogsCount, 1);
     });
-
-    test(
-      'Registration approval statuses, passkey flags & EmailNotificationLogRecord parse accurately',
-      () {
-        final pendingCustomer = AdminManagedUser.fromJson({
-          'user_id': 'u4',
-          'email': 'pending@example.com',
-          'full_name': 'Sami',
-          'mobile_number': '+966509998877',
-          'is_admin': false,
-          'approval_status': 'Pending',
-          'email_confirmed_at': '2026-12-11T05:00:00Z',
-          'created_at': '2026-12-11T05:00:00Z',
-        });
-        final rejectedCustomer = AdminManagedUser.fromJson({
-          'user_id': 'u5',
-          'email': 'rejected@example.com',
-          'full_name': 'Tariq',
-          'is_admin': false,
-          'approval_status': 'Rejected',
-          'rejection_reason': 'Incomplete verification documents',
-          'email_confirmed_at': '2026-12-11T05:00:00Z',
-          'created_at': '2026-12-11T05:00:00Z',
-        });
-
-        expect(pendingCustomer.accountStatusLabel, 'Pending');
-        expect(pendingCustomer.isPendingApproval, isTrue);
-        expect(rejectedCustomer.accountStatusLabel, 'Rejected');
-        expect(rejectedCustomer.isRejectedCustomer, isTrue);
-        expect(rejectedCustomer.rejectionReason,
-            'Incomplete verification documents');
-
-        final reqPasskey = LocationAccessRequestRecord.fromJson({
-          'id': 'req-pk-1',
-          'user_id': 'u4',
-          'user_name': 'Sami',
-          'user_email': 'pending@example.com',
-          'mineral_key': 'Gold',
-          'location_key': 'Gold_0001',
-          'location_name': 'Mahd Ad Dhahab',
-          'region': 'Al Madinah',
-          'status': 'Approved',
-          'requires_passkey': true,
-          'passkey_id': 'pk-1',
-          'requested_at': '2026-12-11T05:00:00Z',
-          '_passkey': {
-            'passkey_hint': '••••-A7K9',
-            'status': 'Active',
-            'expires_at': '2027-01-10T05:00:00Z',
-          },
-        });
-        expect(reqPasskey.needsPasskeyActivation, isTrue);
-        expect(reqPasskey.passkeyHint, '••••-A7K9');
-
-        final emailLog = EmailNotificationLogRecord.fromJson({
-          'id': 'em-1',
-          'event_type': 'MINERAL_REQUEST_APPROVED_PASSKEY',
-          'recipient_email': 'pending@example.com',
-          'subject': 'Your 11 Minerals Access Request Has Been Approved',
-          'status': 'Sent',
-          'provider_message_id': 're_msg_123',
-          'created_at': '2026-12-11T05:10:00Z',
-        });
-        expect(emailLog.status, 'Sent');
-        expect(emailLog.providerMessageId, 're_msg_123');
-
-        final snap = AdminDashboardSnapshot(
-          minerals: const [],
-          requests: const [],
-          passkeys: const [],
-          users: [pendingCustomer, rejectedCustomer],
-          locationRequests: [reqPasskey],
-          emailLogs: [
-            emailLog,
-            EmailNotificationLogRecord(
-              id: 'em-2',
-              eventType: 'CUSTOMER_REJECTED',
-              recipientEmail: 'rejected@example.com',
-              subject: 'Rejected',
-              status: 'Failed',
-              errorMessage: 'SMTP error',
-              createdAt: DateTime.utc(2026, 12, 11),
-            ),
-          ],
-        );
-        expect(snap.totalCustomersCount, 2);
-        expect(snap.pendingRegistrationCount, 1);
-        expect(snap.rejectedCustomersCount, 1);
-        expect(snap.approvedLocationRequests, 1);
-        expect(snap.failedEmailLogsCount, 1);
-      },
-    );
   });
 
-  group('Status Pill UI Specification', () {
+  group('No-Login Passkey Gate Dialog & Status Pill UI', () {
+    testWidgets(
+      'MineralAccessGateDialog renders Passkey & Request Access tabs without any customer login',
+      (WidgetTester tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MineralAccessGateDialog(
+                mineralKey: 'Gold',
+                mineralDisplayName: 'الذهب (Gold)',
+                initialGate: MineralAccessGateResult(
+                  authorized: false,
+                  status: 'PasskeyRequired',
+                  mineralKey: 'Gold',
+                  passkeyRequired: true,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('11 Minerals — Secure Access'), findsOneWidget);
+        expect(find.text('Enter Your Access Passkey'), findsOneWidget);
+        expect(find.text('Verify & Continue'), findsOneWidget);
+        expect(find.text('Sign In'), findsNothing);
+        expect(find.text('Create Account'), findsNothing);
+
+        await tester.tap(find.text('Request Access').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Full Name *'), findsOneWidget);
+        expect(find.text('Phone Number *'), findsOneWidget);
+        expect(find.text('Email Address *'), findsOneWidget);
+      },
+    );
+
     testWidgets(
       'buildLocationStatusPill renders Pending, Approved, Rejected, Revoked with correct colors',
       (WidgetTester tester) async {
