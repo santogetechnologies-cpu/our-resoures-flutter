@@ -160,35 +160,35 @@ export function buildCustomerRegisteredAdminEmail(input: {
   };
 }
 
-// 2. Customer Account Approved -> Customer
+// 2. Customer Account Verified & Approved -> Customer
 export function buildCustomerApprovedEmail(input: {
   fullName: string;
   email: string;
   approvedAt: string;
 }): { subject: string; html: string } {
   return {
-    subject: "Your Al-Amri Geo Platform Account Has Been Approved",
+    subject: "Your Al-Amri Geo Platform Account Has Been Verified & Approved",
     html: wrapEmailLayout({
-      preheader: "Your customer account registration has been approved.",
-      badgeText: "Account Approved",
+      preheader: "Your customer account has been verified and approved by an administrator.",
+      badgeText: "Account Verified & Approved",
       badgeColor: "#15803D",
       badgeBg: "#ECFDF5",
       badgeBorder: "#A7F3D0",
-      title: `Welcome, ${input.fullName}`,
+      title: `Account Verified — Welcome, ${input.fullName}`,
       subtitle:
         "Your registration on the Al-Amri Interactive Platform has been verified and approved by an administrator.",
       bodyHtml: `
         <p style="margin:0 0 12px 0;">
-          You can now sign in with your registered email address and access permitted geospatial modules, submit 11 Minerals location access requests, and track your approvals online.
+          Your email address and customer account are now verified. You can sign in with your registered email address to access permitted geospatial modules, request 11 Minerals exact coordinates, and track your approvals online.
         </p>
         ${detailsTable([
           { label: "Account Name", value: input.fullName },
           { label: "Registered Email", value: input.email },
-          { label: "Approval Status", value: "Approved" },
-          { label: "Approved At", value: input.approvedAt },
+          { label: "Verification Status", value: "Verified & Approved" },
+          { label: "Verified At", value: input.approvedAt },
         ])}
       `,
-      ctaLabel: "Open Al-Amri Geo Platform",
+      ctaLabel: "Sign In to Al-Amri Geo Platform",
       ctaUrl: PLATFORM_URL,
     }),
   };
@@ -378,6 +378,45 @@ export function buildMineralRejectedOrRevokedEmail(input: {
       `,
       ctaLabel: "Open Platform",
       ctaUrl: PLATFORM_URL,
+    }),
+  };
+}
+
+// 7. Customer Account Deleted by Admin -> Customer
+export function buildCustomerDeletedEmail(input: {
+  fullName: string;
+  email: string;
+  deletedAt: string;
+  reason?: string | null;
+}): { subject: string; html: string } {
+  const reasonBlock = input.reason?.trim()
+    ? `<div style="margin-top:14px; padding:12px 14px; background-color:#FEF2F2; border:1px solid #FECACA; border-radius:10px; color:#991B1B; font-size:13.5px;">
+        <strong>Administrator Note:</strong><br/>${esc(input.reason)}
+       </div>`
+    : "";
+
+  return {
+    subject: "Notice: Your Al-Amri Geo Platform Account Has Been Removed",
+    html: wrapEmailLayout({
+      preheader: "Your customer account on the Al-Amri Geo Platform has been removed by an administrator.",
+      badgeText: "Account Deleted",
+      badgeColor: "#B91C1C",
+      badgeBg: "#FEF2F2",
+      badgeBorder: "#FECACA",
+      title: "Customer Account Deleted",
+      subtitle: `Hello ${input.fullName}, your registered account on the Al-Amri Geo Platform and its associated location access requests have been removed by an administrator.`,
+      bodyHtml: `
+        <p style="margin:0 0 12px 0;">
+          If you still require access in the future or believe this deletion was made in error, please contact our administrative team or submit a new registration.
+        </p>
+        ${detailsTable([
+          { label: "Account Name", value: input.fullName },
+          { label: "Email Address", value: input.email },
+          { label: "Account Status", value: "Deleted" },
+          { label: "Deleted At", value: input.deletedAt },
+        ])}
+        ${reasonBlock}
+      `,
     }),
   };
 }

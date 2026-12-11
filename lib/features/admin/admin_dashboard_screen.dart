@@ -2714,7 +2714,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _approveCustomerRegistration(AdminManagedUser user) async {
     final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
-        title: const Text('Approve Customer Registration'),
+        title: const Text('Verify & Approve Customer Account'),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 460),
           child: Column(
@@ -2730,7 +2730,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               _kvLine('User ID', user.id),
               const SizedBox(height: 10),
               const Text(
-                'Approving this customer grants access to permitted features and automatically sends a confirmation email via Resend.',
+                'Verifying this customer confirms their account, activates sign-in and 11 Minerals access requests, and automatically sends a confirmation email to their registered email address.',
                 style: TextStyle(fontSize: 13, height: 1.4),
               ),
             ],
@@ -2747,8 +2747,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.how_to_reg_outlined, size: 18),
-            label: const Text('Approve & Send Email'),
+            icon: const Icon(Icons.verified_user_outlined, size: 18),
+            label: const Text('Verify & Approve'),
           ),
         ],
       ),
@@ -2764,17 +2764,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       if (res.duplicatePrevented) {
         _showToast(res.message);
       } else if (res.emailSent) {
-        _showToast('Customer approved & confirmation email sent to ${user.email}.');
+        _showToast(
+            'Customer account verified & confirmation email sent to ${user.email}.');
       } else {
         _showToast(
-          'Customer approved, but email failed: ${res.emailError ?? 'Unknown'}',
+          'Customer account verified, but email failed: ${res.emailError ?? 'Unknown'}',
           isError: true,
         );
       }
       await _loadDashboardData(silent: true);
     } catch (e) {
       if (!mounted) return;
-      _showToast('Failed to approve customer: $e', isError: true);
+      _showToast('Failed to verify customer: $e', isError: true);
     }
   }
 
@@ -2848,6 +2849,78 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       _showToast('Failed to reject customer: $e', isError: true);
+    }
+  }
+
+  Future<void> _deleteCustomerAccountDialog(AdminManagedUser user) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Customer Account'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Permanently delete ${user.fullName} (${user.email}) and all of their location access requests? A notification email will automatically be sent to ${user.email}. This action cannot be undone.',
+                style: const TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Deletion Reason (Optional)',
+                  hintText: 'Include an optional explanation in the email',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+            label: const Text('Delete & Send Email'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true) return;
+
+    try {
+      final res = await _service.deleteCustomerAccount(
+        targetUserId: user.id,
+        reason: reason.isEmpty ? null : reason,
+      );
+      if (!mounted) return;
+      if (res.emailSent) {
+        _showToast(
+          'Customer deleted & notification email sent to ${user.email}.',
+        );
+      } else {
+        _showToast(
+          'Customer deleted, but email delivery failed: ${res.emailError ?? 'Unknown'}',
+          isError: true,
+        );
+      }
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to delete customer: $e', isError: true);
     }
   }
 
@@ -3036,8 +3109,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 Navigator.of(ctx).pop();
                 _approveCustomerRegistration(user);
               },
-              icon: const Icon(Icons.how_to_reg_outlined, size: 17),
-              label: const Text('Approve Customer'),
+              icon: const Icon(Icons.verified_user_outlined, size: 17),
+              label: const Text('Verify & Approve'),
             ),
           if (!isSelf && !user.isAdmin && user.approvalStatus == 'Pending')
             OutlinedButton.icon(
@@ -3051,7 +3124,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               icon: const Icon(Icons.person_off_outlined, size: 17),
               label: const Text('Reject'),
             ),
-          if (!user.isEmailConfirmed)
+          if (!user.isEmailConfirmed && user.approvalStatus == 'Approved')
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
                 backgroundColor: const Color(0xFF15803D),
@@ -3064,10 +3137,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   action: 'CONFIRM_EMAIL',
                   dialogTitle: 'Verify User Email',
                   dialogBody:
-                      'Mark ${user.email} as email-verified so this user can sign in immediately?',
+                      'Confirm email address for ${user.email} and send a confirmation email?',
                   confirmLabel: 'Verify Email',
                   confirmColor: const Color(0xFF15803D),
-                  successToast: '${user.email} email verified.',
+                  successToast: '${user.email} verified & emailed.',
                 );
               },
               icon: const Icon(Icons.mark_email_read_outlined, size: 17),
@@ -3080,16 +3153,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               onPressed: () {
                 Navigator.of(ctx).pop();
-                _confirmAndRunUserAction(
-                  user: user,
-                  action: 'DELETE_USER',
-                  dialogTitle: 'Delete User Account',
-                  dialogBody:
-                      'Permanently delete ${user.email} and all of their location access requests? This action cannot be undone.',
-                  confirmLabel: 'Delete Permanently',
-                  confirmColor: const Color(0xFFB91C1C),
-                  successToast: 'Deleted user ${user.email}.',
-                );
+                _deleteCustomerAccountDialog(user);
               },
               icon: const Icon(Icons.delete_outline_rounded, size: 17),
               label: const Text('Delete'),
@@ -3466,8 +3530,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     ),
                     if (!isSelf && !u.isAdmin && u.approvalStatus != 'Approved')
                       _buildTableActionIcon(
-                        tooltip: 'Approve Customer Registration',
-                        icon: Icons.how_to_reg_outlined,
+                        tooltip: 'Verify & Approve Customer Account',
+                        icon: Icons.verified_user_outlined,
                         color: const Color(0xFF15803D),
                         onPressed: () => _approveCustomerRegistration(u),
                       ),
@@ -3478,7 +3542,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         color: const Color(0xFFB91C1C),
                         onPressed: () => _rejectCustomerRegistration(u),
                       ),
-                    if (!u.isEmailConfirmed)
+                    if (!u.isEmailConfirmed && u.approvalStatus == 'Approved')
                       _buildTableActionIcon(
                         tooltip: 'Verify User Email',
                         icon: Icons.mark_email_read_outlined,
@@ -3488,10 +3552,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           action: 'CONFIRM_EMAIL',
                           dialogTitle: 'Verify User Email',
                           dialogBody:
-                              'Confirm email address for ${u.email} so they can sign in immediately?',
+                              'Confirm email address for ${u.email} and send a confirmation email?',
                           confirmLabel: 'Verify Email',
                           confirmColor: const Color(0xFF15803D),
-                          successToast: '${u.email} verified.',
+                          successToast: '${u.email} verified & emailed.',
                         ),
                       ),
                     if (!isSelf)
@@ -3523,6 +3587,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ? '${u.email} reactivated.'
                               : '${u.email} suspended.',
                         ),
+                      ),
+                    if (!isSelf && !u.isAdmin)
+                      _buildTableActionIcon(
+                        tooltip: 'Delete Customer Account',
+                        icon: Icons.delete_outline_rounded,
+                        color: const Color(0xFFB91C1C),
+                        onPressed: () => _deleteCustomerAccountDialog(u),
                       ),
                   ],
                 ),
@@ -3622,8 +3693,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         foregroundColor: Colors.white,
                       ),
                       onPressed: () => _approveCustomerRegistration(u),
-                      icon: const Icon(Icons.how_to_reg_outlined, size: 16),
-                      label: const Text('Approve'),
+                      icon: const Icon(Icons.verified_user_outlined, size: 16),
+                      label: const Text('Verify & Approve'),
                     ),
                   if (!isSelf && !u.isAdmin && u.approvalStatus == 'Pending')
                     OutlinedButton.icon(
@@ -3634,7 +3705,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       icon: const Icon(Icons.person_off_outlined, size: 16),
                       label: const Text('Reject'),
                     ),
-                  if (!u.isEmailConfirmed)
+                  if (!u.isEmailConfirmed && u.approvalStatus == 'Approved')
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF15803D),
@@ -3645,10 +3716,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         action: 'CONFIRM_EMAIL',
                         dialogTitle: 'Verify User Email',
                         dialogBody:
-                            'Confirm email address for ${u.email} so they can sign in immediately?',
+                            'Confirm email address for ${u.email} and send a confirmation email?',
                         confirmLabel: 'Verify Email',
                         confirmColor: const Color(0xFF15803D),
-                        successToast: '${u.email} verified.',
+                        successToast: '${u.email} verified & emailed.',
                       ),
                       icon: const Icon(Icons.mark_email_read_outlined, size: 16),
                       label: const Text('Verify'),
@@ -3677,6 +3748,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             : '${u.email} suspended.',
                       ),
                       child: Text(u.isSuspended ? 'Reactivate' : 'Suspend'),
+                    ),
+                  if (!isSelf && !u.isAdmin)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB91C1C),
+                      ),
+                      onPressed: () => _deleteCustomerAccountDialog(u),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                      label: const Text('Delete'),
                     ),
                 ],
               ),

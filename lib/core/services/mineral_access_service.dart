@@ -1266,6 +1266,20 @@ class MineralAccessService {
     String? mobileNumber,
     String? reason,
   }) async {
+    if (action == 'CONFIRM_EMAIL') {
+      await reviewCustomerRegistration(
+        targetUserId: targetUserId,
+        decision: 'APPROVE',
+      );
+      return;
+    }
+    if (action == 'DELETE_USER') {
+      await deleteCustomerAccount(
+        targetUserId: targetUserId,
+        reason: reason,
+      );
+      return;
+    }
     final response = await _client.rpc(
       'admin_manage_user',
       params: {
@@ -1306,6 +1320,27 @@ class MineralAccessService {
       emailSent: data['email_sent'] == true,
       emailError: data['email_error']?.toString(),
       duplicatePrevented: data['duplicate_prevented'] == true,
+    );
+  }
+
+  Future<AdminActionResult> deleteCustomerAccount({
+    required String targetUserId,
+    String? reason,
+  }) async {
+    final data = await _invokeNotifications({
+      'action': 'admin_delete_customer_account',
+      'target_user_id': targetUserId,
+      if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+    });
+    if (data['success'] != true) {
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to delete customer account.');
+    }
+    return AdminActionResult(
+      success: true,
+      message: data['message']?.toString() ?? 'Customer account deleted.',
+      emailSent: data['email_sent'] == true,
+      emailError: data['email_error']?.toString(),
     );
   }
 

@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.8";
 import {
   buildCustomerApprovedEmail,
+  buildCustomerDeletedEmail,
   buildCustomerRegisteredAdminEmail,
   buildCustomerRejectedEmail,
   buildMineralApprovedPasskeyEmail,
@@ -988,6 +989,110 @@ Deno.serve(async (req: Request) => {
       success: true,
       status: newStatus,
       ...emailRes,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 6. Admin Deletes Customer Account -> Email Customer
+  // ---------------------------------------------------------------------------
+  if (action === "admin_delete_customer_account") {
+    const adminInfo = await isActiveAdmin(supabaseAdmin, caller.id);
+    if (!adminInfo.isAdmin) {
+      return jsonResponse(
+        { success: false, message: "Unauthorized: Administrator privileges required." },
+        403
+      );
+    }
+
+    const targetUserId = String(payload.target_user_id ?? "").trim();
+    const reason =
+      typeof payload.reason === "string" && payload.reason.trim()
+        ? payload.reason.trim()
+        : null;
+
+    if (!targetUserId) {
+      return jsonResponse(
+        { success: false, message: "target_user_id is required." },
+        400
+      );
+    }
+    if (targetUserId === caller.id) {
+      return jsonResponse(
+        { success: false, message: "You cannot delete your own administrator account." },
+        400
+      );
+    }
+
+    const targetAdmin = await isActiveAdmin(supabaseAdmin, targetUserId);
+    if (targetAdmin.isAdmin) {
+      return jsonResponse(
+        {
+          success: false,
+          message: "Revoke administrator privileges before deleting this user.",
+        },
+        400
+      );
+    }
+
+    const { data: userRes } = await supabaseAdmin.auth.admin.getUserById(targetUserId);
+    const targetAuthUser = userRes?.user;
+    if (!targetAuthUser) {
+      return jsonResponse({ success: false, message: "Customer account not found." }, 404);
+    }
+
+    const { data: existingProfile } = await supabaseAdmin
+      .from("customer_profiles")
+      .select("full_name, email")
+      .eq("user_id", targetUserId)
+      .maybeSingle();
+
+    const customerEmail = (targetAuthUser.email ?? existingProfile?.email ?? "").trim();
+    const fullName =
+      existingProfile?.full_name ||
+      String(targetAuthUser.user_metadata?.full_name ?? "").trim() ||
+      customerEmail.split("@")[0] ||
+      "Customer";
+    const nowIso = new Date().toISOString();
+
+    const { error: delErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId);
+    if (delErr) {
+      return jsonResponse(
+        { success: false, message: `Failed to delete user: ${delErr.message}` },
+        500
+      );
+    }
+
+    await supabaseAdmin.from("admin_user_management_logs").insert({
+      actor_id: caller.id,
+      target_user_id: targetUserId,
+      target_email: customerEmail,
+      action: "DELETE_USER",
+      details: { reason, full_name: fullName },
+    });
+
+    const tpl = buildCustomerDeletedEmail({
+      fullName,
+      email: customerEmail,
+      deletedAt: formatDateReadable(nowIso),
+      reason,
+    });
+
+    const emailRes = await sendAndLogEmail({
+      supabaseAdmin,
+      resendApiKey,
+      eventType: "CUSTOMER_DELETED",
+      idempotencyKey: `cust_deleted:${targetUserId}:${nowIso.slice(0, 19)}`,
+      to: [customerEmail],
+      subject: tpl.subject,
+      html: tpl.html,
+      relatedUserId: null,
+    });
+
+    return jsonResponse({
+      success: true,
+      deleted_email: customerEmail,
+      ...emailRes,
+      message: `Deleted user ${customerEmail}.`,
     });
   }
 
