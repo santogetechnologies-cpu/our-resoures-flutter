@@ -22,16 +22,24 @@ Widget buildLocationStatusPill(String status, {String? overrideLabel}) {
       border = const Color(0xFFA7F3D0);
       break;
     case 'Pending':
+    case 'AccountPending':
       fg = const Color(0xFFC2410C);
       bg = const Color(0xFFFFF7ED);
       border = const Color(0xFFFDBA74);
       break;
+    case 'PasskeyRequired':
+      fg = const Color(0xFF7F4D2C);
+      bg = const Color(0xFFF5E9D6);
+      border = const Color(0xFFD4A86A);
+      break;
     case 'Rejected':
+    case 'AccountRejected':
       fg = const Color(0xFFB91C1C);
       bg = const Color(0xFFFEF2F2);
       border = const Color(0xFFFECACA);
       break;
     case 'Revoked':
+    case 'PasskeyExpired':
       fg = const Color(0xFF475569);
       bg = const Color(0xFFF1F5F9);
       border = const Color(0xFFCBD5E1);
@@ -433,8 +441,11 @@ class MineralLocationPopupDialog extends StatefulWidget {
 class _MineralLocationPopupDialogState
     extends State<MineralLocationPopupDialog> {
   final _service = MineralAccessService.instance;
+  final _passkeyCtrl = TextEditingController();
   LocationAccessCoordinateResult? _accessResult;
   bool _loading = true;
+  bool _verifyingPasskey = false;
+  String? _passkeyError;
   RealtimeChannel? _realtimeChannel;
   String? _subscribedUserId;
   StreamSubscription<AuthState>? _authSub;
@@ -456,6 +467,7 @@ class _MineralLocationPopupDialogState
   @override
   void dispose() {
     _authSub?.cancel();
+    _passkeyCtrl.dispose();
     _service.unsubscribeChannel(_realtimeChannel);
     super.dispose();
   }
@@ -1199,6 +1211,12 @@ class _MineralLocationPopupDialogState
                           )
                         else if (authorized)
                           _buildApprovedCoordinatesCard(res!)
+                        else if (status == 'PasskeyRequired' ||
+                            status == 'PasskeyExpired')
+                          _buildPasskeyVerificationCard(
+                            res,
+                            isExpired: status == 'PasskeyExpired',
+                          )
                         else
                           _buildRestrictedCoordinatesCard(status, res),
                         const SizedBox(height: 12),
@@ -1296,6 +1314,14 @@ class _MineralLocationPopupDialogState
         return 'Awaiting Admin Approval';
       case 'Approved':
         return 'Approved';
+      case 'PasskeyRequired':
+        return 'Passkey Required';
+      case 'PasskeyExpired':
+        return 'Passkey Expired';
+      case 'AccountPending':
+        return 'Account Pending Approval';
+      case 'AccountRejected':
+        return 'Account Rejected';
       case 'Rejected':
         return 'Request Rejected';
       case 'Revoked':
@@ -1305,6 +1331,233 @@ class _MineralLocationPopupDialogState
       default:
         return 'Restricted';
     }
+  }
+
+  Future<void> _submitPasskeyVerification(
+      LocationAccessCoordinateResult? res) async {
+    final code = _passkeyCtrl.text.trim();
+    if (code.isEmpty) {
+      setState(() {
+        _passkeyError = 'Please enter the passkey sent to your registered email.';
+      });
+      return;
+    }
+    setState(() {
+      _verifyingPasskey = true;
+      _passkeyError = null;
+    });
+    final verifyRes = await _service.verifyCustomerPasskey(
+      passkey: code,
+      requestId: res?.requestId,
+    );
+    if (!mounted) return;
+    if (verifyRes.valid) {
+      _passkeyCtrl.clear();
+      setState(() {
+        _verifyingPasskey = false;
+        _passkeyError = null;
+      });
+      await _loadStatus();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(verifyRes.message),
+          backgroundColor: const Color(0xFF15803D),
+        ),
+      );
+    } else {
+      setState(() {
+        _verifyingPasskey = false;
+        _passkeyError = verifyRes.message;
+      });
+    }
+  }
+
+  Widget _buildPasskeyVerificationCard(
+    LocationAccessCoordinateResult? res, {
+    required bool isExpired,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: isExpired ? const Color(0xFFFEF2F2) : const Color(0xFFF5E9D6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isExpired
+              ? const Color(0xFFFCA5A5)
+              : const Color(0xFFC59965),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isExpired ? Icons.timer_off_outlined : Icons.vpn_key_rounded,
+                size: 20,
+                color: isExpired
+                    ? const Color(0xFFB91C1C)
+                    : AppColors.solidBrown,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isExpired
+                      ? 'Passkey Expired — New Approval Required'
+                      : 'Passkey Activation Required',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.bold,
+                    color: isExpired
+                        ? const Color(0xFF991B1B)
+                        : const Color(0xFF3E2723),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFE0D5C3)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'خط العرض: ••••••••   |   خط الطول: ••••••••',
+                  textDirection: TextDirection.rtl,
+                  style: TextStyle(
+                    fontFamily: 'NotoKufi',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF5A4A3A),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isExpired
+                      ? 'Your previously issued passkey (${res?.passkeyHint ?? ''}) expired${res?.passkeyExpiresAt != null ? ' on ${_formatDate(res!.passkeyExpiresAt)}' : ''}. Please submit a new request for administrator approval.'
+                      : 'Your 11 Minerals access request has been approved! Enter the secure passkey sent to your registered email${(res?.passkeyHint ?? '').isNotEmpty ? ' (Hint: ${res!.passkeyHint})' : ''} to unlock exact coordinates.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isExpired
+                        ? const Color(0xFF991B1B)
+                        : const Color(0xFF4B3D30),
+                  ),
+                ),
+                if (!isExpired && res?.passkeyExpiresAt != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Valid until: ${_formatDate(res!.passkeyExpiresAt)}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF7F4D2C),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (!isExpired) ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passkeyCtrl,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                labelText: 'Enter Passkey from Email',
+                hintText: 'ALM-XXXX-XXXX-XXXX',
+                prefixIcon: const Icon(Icons.key_outlined, size: 18),
+                filled: true,
+                fillColor: Colors.white,
+                isDense: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onSubmitted: (_) => _submitPasskeyVerification(res),
+            ),
+            if (_passkeyError != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(9),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: const Color(0xFFFCA5A5)),
+                ),
+                child: Text(
+                  _passkeyError!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFF991B1B),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF15803D),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: _verifyingPasskey
+                      ? null
+                      : () => _submitPasskeyVerification(res),
+                  icon: _verifyingPasskey
+                      ? const SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.verified_outlined, size: 17),
+                  label: Text(
+                    _verifyingPasskey ? 'Verifying...' : 'Verify Passkey',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () => _loadStatus(),
+                  icon: const Icon(Icons.refresh_rounded, size: 17),
+                  label: const Text('Refresh Status'),
+                ),
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: 12),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.solidBrown,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: _openRequestConfirmationModal,
+              icon: const Icon(Icons.vpn_key_outlined, size: 17),
+              label: const Text('Request New Access'),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget _buildApprovedCoordinatesCard(LocationAccessCoordinateResult res) {
@@ -1408,6 +1661,8 @@ class _MineralLocationPopupDialogState
     final isPending = status == 'Pending';
     final isRejected = status == 'Rejected';
     final isRevoked = status == 'Revoked';
+    final isAccountPending = status == 'AccountPending';
+    final isAccountRejected = status == 'AccountRejected';
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1461,18 +1716,22 @@ class _MineralLocationPopupDialogState
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isPending
-                      ? 'Your access request is Pending Administrator review.'
-                      : isRejected
-                          ? 'Your previous request was rejected by the Administrator. Exact coordinates remain hidden.'
-                          : isRevoked
-                              ? 'Your previous access was revoked by the Administrator. Exact coordinates remain hidden.'
-                              : 'Exact Latitude and Longitude require Admin approval before viewing.',
+                  isAccountPending
+                      ? 'Your customer registration is Pending Administrator Approval. You will receive an email once your account is approved.'
+                      : isAccountRejected
+                          ? 'Your customer registration was rejected by the Administrator. Protected features remain disabled.'
+                          : isPending
+                              ? 'Your access request is Pending Administrator review.'
+                              : isRejected
+                                  ? 'Your previous request was rejected by the Administrator. Exact coordinates remain hidden.'
+                                  : isRevoked
+                                      ? 'Your previous access was revoked by the Administrator. Exact coordinates remain hidden.'
+                                      : 'Exact Latitude and Longitude require Admin approval and email passkey activation before viewing.',
                   style: TextStyle(
                     fontSize: 12,
-                    color: isRejected
+                    color: (isRejected || isAccountRejected)
                         ? const Color(0xFFB91C1C)
-                        : isPending
+                        : (isPending || isAccountPending)
                             ? const Color(0xFFC2410C)
                             : const Color(0xFF5A4A3A),
                   ),
@@ -1506,33 +1765,36 @@ class _MineralLocationPopupDialogState
             spacing: 10,
             runSpacing: 8,
             children: [
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: isPending
-                      ? const Color(0xFFD97706)
-                      : AppColors.solidBrown,
-                  foregroundColor: Colors.white,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
+              if (!isAccountPending && !isAccountRejected)
+                ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isPending
+                        ? const Color(0xFFD97706)
+                        : AppColors.solidBrown,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: isPending ? null : _openRequestConfirmationModal,
+                  icon: Icon(
+                    isPending
+                        ? Icons.hourglass_top_rounded
+                        : Icons.vpn_key_outlined,
+                    size: 17,
+                  ),
+                  label: Text(
+                    isPending
+                        ? 'Awaiting Admin Approval'
+                        : 'Request Exact Location Access',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                onPressed: isPending ? null : _openRequestConfirmationModal,
-                icon: Icon(
-                  isPending ? Icons.hourglass_top_rounded : Icons.vpn_key_outlined,
-                  size: 17,
-                ),
-                label: Text(
-                  isPending
-                      ? 'Awaiting Admin Approval'
-                      : 'Request Exact Location Access',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.solidBrown,
@@ -2016,6 +2278,27 @@ class _MyLocationAccessRequestsDialogState
                 color: Color(0xFF475569),
               ),
             )
+          else if (req.needsPasskeyActivation)
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.solidBrown,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: () async {
+                final unlocked = await showPasskeyVerificationDialog(
+                  context,
+                  requestId: req.id,
+                );
+                if (unlocked && mounted) {
+                  await _loadRequests();
+                }
+              },
+              icon: const Icon(Icons.vpn_key_rounded, size: 17),
+              label: const Text('Verify Passkey from Email'),
+            )
           else if (isApproved)
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
@@ -2033,6 +2316,692 @@ class _MyLocationAccessRequestsDialogState
               label: const Text('View Exact Location'),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Modal dialog prompting customer to verify a passkey received by email.
+Future<bool> showPasskeyVerificationDialog(
+  BuildContext context, {
+  String? requestId,
+}) async {
+  final ctrl = TextEditingController();
+  bool submitting = false;
+  String? errMsg;
+  final result = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => Directionality(
+      textDirection: TextDirection.ltr,
+      child: StatefulBuilder(
+        builder: (ctx, setModalState) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFFFAF6EE),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+              side: BorderSide(
+                color: const Color(0xFFC59965).withValues(alpha: 0.75),
+              ),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.vpn_key_rounded, color: AppColors.solidBrown),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Activate 11 Minerals Passkey',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF2D241C),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Enter the secure access passkey sent to your registered email address after Administrator approval.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Color(0xFF4B3D30),
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: ctrl,
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      labelText: 'Access Passkey',
+                      hintText: 'ALM-XXXX-XXXX-XXXX',
+                      prefixIcon: const Icon(Icons.key_outlined, size: 18),
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                  ),
+                  if (errMsg != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFFCA5A5)),
+                      ),
+                      child: Text(
+                        errMsg!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF991B1B),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: submitting ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF15803D),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: submitting
+                    ? null
+                    : () async {
+                        setModalState(() {
+                          submitting = true;
+                          errMsg = null;
+                        });
+                        final res = await MineralAccessService.instance
+                            .verifyCustomerPasskey(
+                          passkey: ctrl.text,
+                          requestId: requestId,
+                        );
+                        if (!ctx.mounted) return;
+                        if (res.valid) {
+                          Navigator.pop(ctx, true);
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text(res.message),
+                              backgroundColor: const Color(0xFF15803D),
+                            ),
+                          );
+                        } else {
+                          setModalState(() {
+                            submitting = false;
+                            errMsg = res.message;
+                          });
+                        }
+                      },
+                icon: submitting
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.verified_outlined, size: 17),
+                label: Text(submitting ? 'Verifying...' : 'Verify Passkey'),
+              ),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+  ctrl.dispose();
+  return result == true;
+}
+
+/// Customer portal dialog for 11 Minerals Access Request, Passkey Activation,
+/// and Account Status inspection right from the Minerals screen.
+class ElevenMineralsAccessHubDialog extends StatefulWidget {
+  const ElevenMineralsAccessHubDialog({super.key});
+
+  static Future<void> show(BuildContext context) async {
+    setModalOpenWeb(true);
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => const ElevenMineralsAccessHubDialog(),
+      );
+    } finally {
+      await Future.delayed(const Duration(milliseconds: 350));
+      setModalOpenWeb(false);
+    }
+  }
+
+  @override
+  State<ElevenMineralsAccessHubDialog> createState() =>
+      _ElevenMineralsAccessHubDialogState();
+}
+
+class _ElevenMineralsAccessHubDialogState
+    extends State<ElevenMineralsAccessHubDialog> {
+  final _service = MineralAccessService.instance;
+  final _notesCtrl = TextEditingController();
+  final _passkeyCtrl = TextEditingController();
+  final _formKey = GlobalKey<FormState>();
+  final Set<String> _selectedMinerals = {'Gold', 'Copper', 'Uranium'};
+
+  bool _loading = true;
+  bool _submittingRequest = false;
+  bool _verifyingPasskey = false;
+  CustomerAccountStatus? _accountStatus;
+  List<LocationAccessRequestRecord> _requests = const [];
+  String? _feedback;
+  bool _isError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadState();
+  }
+
+  @override
+  void dispose() {
+    _notesCtrl.dispose();
+    _passkeyCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadState() async {
+    setState(() => _loading = true);
+    final acc = await _service.getMyAccountStatus();
+    final reqs = acc.authenticated
+        ? await _service.fetchMyLocationAccessRequests()
+        : const <LocationAccessRequestRecord>[];
+    if (!mounted) return;
+    setState(() {
+      _accountStatus = acc;
+      _requests = reqs;
+      _loading = false;
+    });
+  }
+
+  Future<void> _submitBatchRequest() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_selectedMinerals.isEmpty) {
+      setState(() {
+        _isError = true;
+        _feedback = 'Please select at least one restricted mineral.';
+      });
+      return;
+    }
+    setState(() {
+      _submittingRequest = true;
+      _feedback = null;
+    });
+    final res = await _service.submitMultiMineralLocationRequests(
+      primaryLocationKey: '',
+      mineralKeys: _selectedMinerals.toList(),
+      userName: _accountStatus?.fullName,
+      notes: _notesCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _submittingRequest = false;
+      _isError = !res.success;
+      _feedback = res.message;
+    });
+    if (res.success) {
+      _notesCtrl.clear();
+      await _loadState();
+    }
+  }
+
+  Future<void> _verifyPasskey() async {
+    setState(() {
+      _verifyingPasskey = true;
+      _feedback = null;
+    });
+    final res = await _service.verifyCustomerPasskey(passkey: _passkeyCtrl.text);
+    if (!mounted) return;
+    setState(() {
+      _verifyingPasskey = false;
+      _isError = !res.valid;
+      _feedback = res.message;
+    });
+    if (res.valid) {
+      _passkeyCtrl.clear();
+      await _loadState();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    final acc = _accountStatus;
+    final user = _service.currentUser;
+    final needsPasskeyCount =
+        _requests.where((r) => r.needsPasskeyActivation).length;
+    final activeUnlockedCount = _requests
+        .where((r) => r.status == 'Approved' && !r.needsPasskeyActivation)
+        .length;
+    final pendingCount = _requests.where((r) => r.status == 'Pending').length;
+
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+        child: Container(
+          width: size.width < 680 ? size.width - 28 : 620,
+          constraints: BoxConstraints(maxHeight: size.height * 0.9),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFAF6EE),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: const Color(0xFFC59965).withValues(alpha: 0.75),
+              width: 1.5,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF6B3B28), Color(0xFF8B5638)],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.shield_outlined,
+                          color: Color(0xFFFFE0A3), size: 24),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '11 Minerals Access & Passkey Portal',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            Text(
+                              'طلب صلاحية الوصول للمعادن الاستراتيجية الـ 11 وتفعيل رمز المرور',
+                              style: TextStyle(
+                                fontFamily: 'NotoKufi',
+                                fontSize: 11.5,
+                                color: Color(0xFFFFE0A3),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(Icons.close, color: Colors.white),
+                      ),
+                    ],
+                  ),
+                ),
+                Flexible(
+                  child: _loading
+                      ? const Padding(
+                          padding: EdgeInsets.all(36),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: AppColors.solidBrown,
+                            ),
+                          ),
+                        )
+                      : SingleChildScrollView(
+                          padding: const EdgeInsets.all(18),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              if (user == null || acc == null || !acc.authenticated)
+                                _CustomerAuthInlineCard(
+                                  onAuthenticated: _loadState,
+                                )
+                              else ...[
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                        color: const Color(0xFFE0D5C3)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              acc.fullName.isNotEmpty
+                                                  ? acc.fullName
+                                                  : acc.email,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                                fontSize: 13.5,
+                                              ),
+                                            ),
+                                            Text(
+                                              acc.email,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Color(0xFF64748B),
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              children: [
+                                                buildLocationStatusPill(
+                                                  acc.isAdmin
+                                                      ? 'Approved'
+                                                      : acc.approvalStatus,
+                                                  overrideLabel: acc.isAdmin
+                                                      ? 'Admin Access'
+                                                      : 'Account: ${acc.approvalStatus}',
+                                                ),
+                                                if (activeUnlockedCount > 0)
+                                                  buildLocationStatusPill(
+                                                    'Approved',
+                                                    overrideLabel:
+                                                        '$activeUnlockedCount Unlocked',
+                                                  ),
+                                                if (pendingCount > 0)
+                                                  buildLocationStatusPill(
+                                                    'Pending',
+                                                    overrideLabel:
+                                                        '$pendingCount Pending',
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      TextButton.icon(
+                                        onPressed: () async {
+                                          await _service.signOutCustomer();
+                                          await _loadState();
+                                        },
+                                        icon: const Icon(Icons.logout_rounded,
+                                            size: 16,
+                                            color: Color(0xFFB91C1C)),
+                                        label: const Text(
+                                          'Sign Out',
+                                          style: TextStyle(
+                                              color: Color(0xFFB91C1C)),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (_feedback != null) ...[
+                                  const SizedBox(height: 12),
+                                  Container(
+                                    padding: const EdgeInsets.all(11),
+                                    decoration: BoxDecoration(
+                                      color: _isError
+                                          ? const Color(0xFFFEF2F2)
+                                          : const Color(0xFFECFDF5),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: _isError
+                                            ? const Color(0xFFFCA5A5)
+                                            : const Color(0xFF86EFAC),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      _feedback!,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: _isError
+                                            ? const Color(0xFF991B1B)
+                                            : const Color(0xFF166534),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 14),
+                                Container(
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                        color: const Color(0xFFE0D5C3)),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        needsPasskeyCount > 0
+                                            ? 'Verify Passkey ($needsPasskeyCount Approved Request(s) Ready)'
+                                            : 'Activate 11 Minerals Passkey',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: Color(0xFF2D241C),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      const Text(
+                                        'Enter the passkey sent to your registered email address after Administrator approval.',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: Color(0xFF63584F),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: TextField(
+                                              controller: _passkeyCtrl,
+                                              textCapitalization:
+                                                  TextCapitalization.characters,
+                                              decoration: InputDecoration(
+                                                hintText: 'ALM-XXXX-XXXX-XXXX',
+                                                prefixIcon: const Icon(
+                                                    Icons.vpn_key_outlined,
+                                                    size: 18),
+                                                isDense: true,
+                                                border: OutlineInputBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                          ElevatedButton(
+                                            style: ElevatedButton.styleFrom(
+                                              backgroundColor:
+                                                  const Color(0xFF15803D),
+                                              foregroundColor: Colors.white,
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                      horizontal: 16,
+                                                      vertical: 14),
+                                            ),
+                                            onPressed: _verifyingPasskey
+                                                ? null
+                                                : _verifyPasskey,
+                                            child: Text(_verifyingPasskey
+                                                ? 'Verifying...'
+                                                : 'Verify'),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                Form(
+                                  key: _formKey,
+                                  child: Container(
+                                    padding: const EdgeInsets.all(14),
+                                    decoration: BoxDecoration(
+                                      color: Colors.white,
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(
+                                          color: const Color(0xFFE0D5C3)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Request Access to 11 Minerals (${_selectedMinerals.length}/11)',
+                                                style: const TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: Color(0xFF2D241C),
+                                                ),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  if (_selectedMinerals.length ==
+                                                      MineralAccessService
+                                                          .restrictedMineralOptions
+                                                          .length) {
+                                                    _selectedMinerals.clear();
+                                                  } else {
+                                                    _selectedMinerals.addAll(
+                                                      MineralAccessService
+                                                          .restrictedMineralOptions
+                                                          .map((e) =>
+                                                              e.mineralKey),
+                                                    );
+                                                  }
+                                                });
+                                              },
+                                              child: Text(
+                                                _selectedMinerals.length == 11
+                                                    ? 'Clear All'
+                                                    : 'Select All 11',
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: MineralAccessService
+                                              .restrictedMineralOptions
+                                              .map((opt) {
+                                            final selected = _selectedMinerals
+                                                .contains(opt.mineralKey);
+                                            return FilterChip(
+                                              label: Text(
+                                                opt.displayLabel,
+                                                style: const TextStyle(
+                                                    fontSize: 12),
+                                              ),
+                                              selected: selected,
+                                              selectedColor:
+                                                  const Color(0xFFF5E9D6),
+                                              checkmarkColor:
+                                                  AppColors.solidBrown,
+                                              onSelected: (v) {
+                                                setState(() {
+                                                  if (v) {
+                                                    _selectedMinerals
+                                                        .add(opt.mineralKey);
+                                                  } else {
+                                                    _selectedMinerals
+                                                        .remove(opt.mineralKey);
+                                                  }
+                                                });
+                                              },
+                                            );
+                                          }).toList(),
+                                        ),
+                                        const SizedBox(height: 12),
+                                        TextFormField(
+                                          controller: _notesCtrl,
+                                          maxLines: 2,
+                                          decoration: InputDecoration(
+                                            labelText:
+                                                'Purpose / Request Note *',
+                                            hintText:
+                                                'Reason for requesting 11 Minerals access',
+                                            isDense: true,
+                                            border: OutlineInputBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(10),
+                                            ),
+                                          ),
+                                          validator: (v) {
+                                            if ((v ?? '').trim().length < 3) {
+                                              return 'Purpose / request note is required (min 3 characters).';
+                                            }
+                                            return null;
+                                          },
+                                        ),
+                                        const SizedBox(height: 12),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor:
+                                                AppColors.solidBrown,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(
+                                                vertical: 13),
+                                          ),
+                                          onPressed: _submittingRequest
+                                              ? null
+                                              : _submitBatchRequest,
+                                          icon: const Icon(Icons.send_rounded,
+                                              size: 17),
+                                          label: Text(
+                                            _submittingRequest
+                                                ? 'Submitting Request...'
+                                                : 'Request Access (${_selectedMinerals.length})',
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

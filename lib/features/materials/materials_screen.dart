@@ -792,7 +792,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       },
       sidebarContent: Column(
         children: [
-          // Top 10 Mining PDF Section Buttons
+          // Top 11 Mining PDF Section Buttons
           ..._miningPdfSections
               .map((sec) => _buildMiningPdfButton(sec['title']!, sec['asset']!)),
 

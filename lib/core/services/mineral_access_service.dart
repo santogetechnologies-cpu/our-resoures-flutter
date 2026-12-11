@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/supabase_auth_storage.dart';
@@ -156,129 +155,38 @@ class MineralAccessService {
   }
 
   // ---------------------------------------------------------------------------
-  // Persistent Passkey Storage & Server Re-Validation
+  // Passkey Browser-Storage Purge (Passkeys are NEVER stored in browser storage)
   // ---------------------------------------------------------------------------
 
-  Future<List<Map<String, String>>> _readPersistedCredentials() async {
-    try {
-      final raw = await _kvStorage.getItem(key: _persistedCredentialsKey);
-      if (raw == null || raw.trim().isEmpty) return [];
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded
-          .whereType<Map>()
-          .map((e) => {
-                'email': e['email']?.toString() ?? '',
-                'passkey': e['passkey']?.toString() ?? '',
-              })
-          .where((e) => e['email']!.isNotEmpty && e['passkey']!.isNotEmpty)
-          .toList();
-    } catch (e) {
-      debugPrint('_readPersistedCredentials error: $e');
-      return [];
-    }
-  }
-
-  Future<void> _savePersistedCredential(String email, String passkey) async {
-    final cleanEmail = email.trim().toLowerCase();
-    final cleanKey = passkey.trim().toUpperCase();
-    final current = await _readPersistedCredentials();
-    current.removeWhere(
-      (c) =>
-          c['email']?.toLowerCase() == cleanEmail &&
-          c['passkey']?.toUpperCase() == cleanKey,
-    );
-    current.add({'email': cleanEmail, 'passkey': cleanKey});
-    try {
-      await _kvStorage.setItem(
-        key: _persistedCredentialsKey,
-        value: jsonEncode(current),
-      );
-    } catch (e) {
-      debugPrint('_savePersistedCredential error: $e');
-    }
-  }
-
-  Future<void> _removePersistedCredential(String email, String passkey) async {
-    final cleanEmail = email.trim().toLowerCase();
-    final cleanKey = passkey.trim().toUpperCase();
-    final current = await _readPersistedCredentials();
-    current.removeWhere(
-      (c) =>
-          c['email']?.toLowerCase() == cleanEmail &&
-          c['passkey']?.toUpperCase() == cleanKey,
-    );
-    try {
-      if (current.isEmpty) {
-        await _kvStorage.removeItem(key: _persistedCredentialsKey);
-      } else {
-        await _kvStorage.setItem(
-          key: _persistedCredentialsKey,
-          value: jsonEncode(current),
-        );
-      }
-    } catch (e) {
-      debugPrint('_removePersistedCredential error: $e');
-    }
-  }
-
-  /// Restores persisted passkeys across browser reloads/sessions and validates
-  /// each one against Supabase so revoked or expired passkeys are removed
-  /// immediately and only currently authorized minerals stay unlocked.
+  /// Purges any legacy locally cached passkeys from browser storage.
+  /// All passkey verification and authorization persistence live exclusively
+  /// on the Supabase backend.
   Future<void> restoreAndValidatePersistedAccess({bool force = false}) async {
     if (_hasRestoredPersisted && !force) return;
     _hasRestoredPersisted = true;
-
-    final creds = await _readPersistedCredentials();
-    if (creds.isEmpty) return;
-
-    for (final cred in creds) {
-      final res = await verifyAndUnlockMinerals(
-        email: cred['email']!,
-        passkey: cred['passkey']!,
-        persistCredential: false,
-      );
-      if (!res.valid &&
-          (res.code == 'INVALID_PASSKEY' ||
-              res.code == 'EMAIL_MISMATCH' ||
-              res.code == 'REVOKED' ||
-              res.code == 'EXPIRED' ||
-              res.code == 'NOT_APPROVED')) {
-        await _removePersistedCredential(cred['email']!, cred['passkey']!);
-      }
-    }
+    _unlockedSessions.clear();
+    try {
+      await _kvStorage.removeItem(key: _persistedCredentialsKey);
+    } catch (_) {}
   }
 
-  /// Re-validates authorization with Supabase whenever a user taps a restricted
-  /// mineral, ensuring revoked or expired passkeys take effect immediately.
+  Future<Map<String, dynamic>> _invokeNotifications(
+    Map<String, dynamic> body,
+  ) async {
+    final res = await _client.functions.invoke(
+      'alamri-notifications',
+      body: body,
+    );
+    final raw = res.data;
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    return const {'success': false, 'message': 'Unexpected Edge Function response.'};
+  }
+
   Future<UnlockedMineralSession?> revalidateSessionAccess(
     String mineralKey,
   ) async {
-    await restoreAndValidatePersistedAccess();
-
-    final existing = _unlockedSessions[mineralKey];
-    if (existing == null) return null;
-
-    final result = await verifyAndUnlockMinerals(
-      email: existing.customerEmail,
-      passkey: existing.passkey,
-      persistCredential: false,
-    );
-
-    if (!result.valid) {
-      _unlockedSessions.removeWhere(
-        (_, s) => s.passkey.toUpperCase() == existing.passkey.toUpperCase(),
-      );
-      if (result.code == 'INVALID_PASSKEY' ||
-          result.code == 'EMAIL_MISMATCH' ||
-          result.code == 'REVOKED' ||
-          result.code == 'EXPIRED' ||
-          result.code == 'NOT_APPROVED') {
-        await _removePersistedCredential(
-            existing.customerEmail, existing.passkey);
-      }
-      return null;
-    }
-
     return _unlockedSessions[mineralKey];
   }
 
@@ -479,10 +387,6 @@ class MineralAccessService {
         unlocked.add(session);
       }
 
-      if (persistCredential && unlocked.isNotEmpty) {
-        await _savePersistedCredential(customerEmail, cleanKey);
-      }
-
       return MultiMineralUnlockResult(
         valid: true,
         code: 'AUTHORIZED',
@@ -591,18 +495,42 @@ class MineralAccessService {
 
     List<LocationAccessRequestRecord> locationRequests = const [];
     List<LocationAccessLogRecord> locationLogs = const [];
+    List<EmailNotificationLogRecord> emailLogs = const [];
     bool locationSchemaMissing = false;
     try {
       final locReqRows = await _client
           .from('mineral_location_access_requests')
           .select(
-            'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+            'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at',
           )
           .order('requested_at', ascending: false);
-      locationRequests = locReqRows
-          .map((r) => LocationAccessRequestRecord.fromJson(
-              Map<String, dynamic>.from(r)))
-          .toList();
+
+      // Admin-only safe summary lookup for passkey hints/status/expiry (never passkey_hash)
+      final passkeySummaryMap = <String, Map<String, dynamic>>{};
+      try {
+        final pkRows = await _client
+            .from('mineral_passkeys')
+            .select(
+              'id, passkey_hint, status, issued_at, expires_at, activated_at, use_count',
+            )
+            .order('issued_at', ascending: false);
+        for (final p in pkRows) {
+          final m = Map<String, dynamic>.from(p);
+          final id = m['id']?.toString() ?? '';
+          if (id.isNotEmpty) passkeySummaryMap[id] = m;
+        }
+      } catch (e) {
+        debugPrint('passkey summary lookup warning: $e');
+      }
+
+      locationRequests = locReqRows.map((r) {
+        final map = Map<String, dynamic>.from(r);
+        final pkId = map['passkey_id']?.toString();
+        if (pkId != null && passkeySummaryMap.containsKey(pkId)) {
+          map['_passkey'] = passkeySummaryMap[pkId];
+        }
+        return LocationAccessRequestRecord.fromJson(map);
+      }).toList();
 
       final locLogRows = await _client
           .from('mineral_location_access_logs')
@@ -610,7 +538,7 @@ class MineralAccessService {
             'id, request_id, user_id, user_name, user_email, mineral_key, location_key, action, created_at',
           )
           .order('created_at', ascending: false)
-          .limit(100);
+          .limit(150);
       locationLogs = locLogRows
           .map((r) =>
               LocationAccessLogRecord.fromJson(Map<String, dynamic>.from(r)))
@@ -625,6 +553,22 @@ class MineralAccessService {
       }
     } catch (e) {
       debugPrint('location access fetch warning: $e');
+    }
+
+    try {
+      final emailRows = await _client
+          .from('email_notification_logs')
+          .select(
+            'id, event_type, idempotency_key, recipient_email, subject, related_user_id, related_request_id, status, provider_message_id, error_message, attempts, created_at, sent_at',
+          )
+          .order('created_at', ascending: false)
+          .limit(150);
+      emailLogs = emailRows
+          .map((r) =>
+              EmailNotificationLogRecord.fromJson(Map<String, dynamic>.from(r)))
+          .toList();
+    } catch (e) {
+      debugPrint('email_notification_logs fetch warning: $e');
     }
 
     List<AdminManagedUser> users = const [];
@@ -664,6 +608,7 @@ class MineralAccessService {
       locationSchemaMissing: locationSchemaMissing,
       users: users,
       userSchemaMissing: userSchemaMissing,
+      emailLogs: emailLogs,
     );
   }
 
@@ -692,6 +637,18 @@ class MineralAccessService {
           event: PostgresChangeEvent.all,
           schema: 'public',
           table: 'admin_users',
+          callback: (_) => onChanged(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'customer_profiles',
+          callback: (_) => onChanged(),
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'email_notification_logs',
           callback: (_) => onChanged(),
         )
         .subscribe((status, error) {
@@ -829,6 +786,29 @@ class MineralAccessService {
     return 'Customer';
   }
 
+  Future<CustomerAccountStatus> getMyAccountStatus() async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      return const CustomerAccountStatus(
+        authenticated: false,
+        approvalStatus: 'Unauthenticated',
+      );
+    }
+    try {
+      final raw = await _client.rpc('get_my_account_status');
+      final data = Map<String, dynamic>.from(raw as Map);
+      return CustomerAccountStatus.fromJson(data);
+    } catch (_) {
+      return CustomerAccountStatus(
+        authenticated: true,
+        userId: user.id,
+        email: user.email ?? '',
+        fullName: currentUserDisplayName,
+        approvalStatus: 'Approved',
+      );
+    }
+  }
+
   Future<CustomerAuthResult> signInCustomer({
     required String email,
     required String password,
@@ -851,8 +831,32 @@ class MineralAccessService {
         email: cleanEmail,
         password: password,
       );
+
+      final account = await getMyAccountStatus();
+      if (!account.isAdmin && account.approvalStatus == 'Pending') {
+        await signOutCustomer();
+        return const CustomerAuthResult(
+          success: false,
+          approvalStatus: 'Pending',
+          message:
+              'Your account registration is Pending Administrator Approval. You will receive an email confirmation once approved.',
+        );
+      }
+      if (!account.isAdmin && account.approvalStatus == 'Rejected') {
+        await signOutCustomer();
+        final reason = (account.rejectionReason ?? '').trim();
+        return CustomerAuthResult(
+          success: false,
+          approvalStatus: 'Rejected',
+          message: reason.isNotEmpty
+              ? 'Your account registration was rejected: $reason'
+              : 'Your account registration was rejected by the administrator.',
+        );
+      }
+
       return const CustomerAuthResult(
         success: true,
+        approvalStatus: 'Approved',
         message: 'Signed in successfully.',
       );
     } on AuthException catch (e) {
@@ -908,17 +912,27 @@ class MineralAccessService {
           'mobile_number': cleanMobile,
         },
       );
-      if (res.session == null) {
-        return const CustomerAuthResult(
-          success: true,
-          requiresEmailConfirmation: true,
-          message:
-              'Account created! Please check your email inbox to confirm your address, then sign in.',
-        );
+
+      if (res.user != null && res.session != null) {
+        try {
+          await _invokeNotifications({
+            'action': 'notify_customer_registered',
+            'user_id': res.user!.id,
+          });
+        } catch (e) {
+          debugPrint('notify_customer_registered warning: $e');
+        }
       }
+
+      // Always keep Pending accounts signed out until Administrator approves them
+      await signOutCustomer();
+
       return const CustomerAuthResult(
         success: true,
-        message: 'Account created and signed in.',
+        requiresEmailConfirmation: true,
+        approvalStatus: 'Pending',
+        message:
+            'Account created and sent for Administrator Approval. You will receive an email notification once your registration is approved.',
       );
     } on AuthException catch (e) {
       return CustomerAuthResult(success: false, message: e.message);
@@ -953,6 +967,10 @@ class MineralAccessService {
         requestedAt: DateTime.tryParse(data['requested_at']?.toString() ?? ''),
         reviewedAt: DateTime.tryParse(data['reviewed_at']?.toString() ?? ''),
         adminResponse: data['admin_response']?.toString(),
+        passkeyRequired: data['passkey_required'] == true,
+        passkeyHint: data['passkey_hint']?.toString(),
+        passkeyExpiresAt:
+            DateTime.tryParse(data['passkey_expires_at']?.toString() ?? ''),
         exactLatitude:
             authorized ? (data['exact_latitude'] as num?)?.toDouble() : null,
         exactLongitude:
@@ -1013,8 +1031,26 @@ class MineralAccessService {
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
+      final success = data['success'] == true;
+      if (success) {
+        final ids = (data['created_request_ids'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .where((e) => e.isNotEmpty)
+                .toList() ??
+            [if (data['request_id'] != null) data['request_id'].toString()];
+        if (ids.isNotEmpty) {
+          try {
+            await _invokeNotifications({
+              'action': 'notify_mineral_request_submitted',
+              'request_ids': ids,
+            });
+          } catch (e) {
+            debugPrint('notify_mineral_request_submitted warning: $e');
+          }
+        }
+      }
       return LocationAccessSubmitResult(
-        success: data['success'] == true,
+        success: success,
         code: data['code']?.toString() ?? 'UNKNOWN',
         status: data['status']?.toString() ?? 'Pending',
         message: data['message']?.toString() ?? '',
@@ -1085,8 +1121,26 @@ class MineralAccessService {
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
+      final success = data['success'] == true;
+      if (success) {
+        final ids = (data['created_request_ids'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .where((e) => e.isNotEmpty)
+                .toList() ??
+            [if (data['request_id'] != null) data['request_id'].toString()];
+        if (ids.isNotEmpty) {
+          try {
+            await _invokeNotifications({
+              'action': 'notify_mineral_request_submitted',
+              'request_ids': ids,
+            });
+          } catch (e) {
+            debugPrint('notify_mineral_request_submitted warning: $e');
+          }
+        }
+      }
       return LocationAccessSubmitResult(
-        success: data['success'] == true,
+        success: success,
         code: data['code']?.toString() ?? 'UNKNOWN',
         status: data['status']?.toString() ?? 'Pending',
         message: data['message']?.toString() ?? '',
@@ -1109,6 +1163,58 @@ class MineralAccessService {
     }
   }
 
+  Future<PasskeyVerificationResult> verifyCustomerPasskey({
+    required String passkey,
+    String? requestId,
+  }) async {
+    if (_client.auth.currentUser == null) {
+      return const PasskeyVerificationResult(
+        valid: false,
+        code: 'AUTH_REQUIRED',
+        message: 'Please sign in before verifying your passkey.',
+      );
+    }
+    final cleanKey = passkey.trim();
+    if (cleanKey.isEmpty) {
+      return const PasskeyVerificationResult(
+        valid: false,
+        code: 'PASSKEY_REQUIRED',
+        message: 'Please enter the passkey received in your email.',
+      );
+    }
+    try {
+      final response = await _client.rpc(
+        'verify_customer_passkey',
+        params: {
+          'p_passkey': cleanKey,
+          if (requestId != null && requestId.isNotEmpty)
+            'p_request_id': requestId,
+        },
+      );
+      final data = Map<String, dynamic>.from(response as Map);
+      return PasskeyVerificationResult(
+        valid: data['valid'] == true,
+        code: data['code']?.toString() ?? 'INVALID_PASSKEY',
+        message: data['message']?.toString() ?? 'Invalid or expired passkey.',
+        passkeyHint: data['passkey_hint']?.toString(),
+        expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
+        unlockedCount: (data['unlocked_count'] as num?)?.toInt() ?? 0,
+      );
+    } on PostgrestException catch (e) {
+      return PasskeyVerificationResult(
+        valid: false,
+        code: e.code ?? 'POSTGREST_ERROR',
+        message: _friendlyBackendError(e),
+      );
+    } catch (e) {
+      return PasskeyVerificationResult(
+        valid: false,
+        code: 'NETWORK_ERROR',
+        message: 'Unable to verify passkey right now: $e',
+      );
+    }
+  }
+
   Future<List<LocationAccessRequestRecord>>
       fetchMyLocationAccessRequests() async {
     final user = _client.auth.currentUser;
@@ -1117,7 +1223,7 @@ class MineralAccessService {
     final rows = await _client
         .from('mineral_location_access_requests')
         .select(
-          'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by',
+          'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at',
         )
         .eq('user_id', user.id)
         .order('requested_at', ascending: false);
@@ -1158,6 +1264,7 @@ class MineralAccessService {
     required String action,
     String? fullName,
     String? mobileNumber,
+    String? reason,
   }) async {
     final response = await _client.rpc(
       'admin_manage_user',
@@ -1166,6 +1273,8 @@ class MineralAccessService {
         'p_action': action,
         if (fullName != null) 'p_full_name': fullName.trim(),
         if (mobileNumber != null) 'p_mobile_number': mobileNumber.trim(),
+        if (reason != null && reason.trim().isNotEmpty)
+          'p_reason': reason.trim(),
       },
     );
     final data = Map<String, dynamic>.from(response as Map);
@@ -1175,24 +1284,104 @@ class MineralAccessService {
     }
   }
 
-  Future<void> reviewLocationAccessRequest({
+  Future<AdminActionResult> reviewCustomerRegistration({
+    required String targetUserId,
+    required String decision, // 'APPROVE' or 'REJECT'
+    String? rejectionReason,
+  }) async {
+    final data = await _invokeNotifications({
+      'action': 'admin_review_customer_registration',
+      'target_user_id': targetUserId,
+      'decision': decision,
+      if (rejectionReason != null && rejectionReason.trim().isNotEmpty)
+        'rejection_reason': rejectionReason.trim(),
+    });
+    if (data['success'] != true) {
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to review customer registration.');
+    }
+    return AdminActionResult(
+      success: true,
+      message: data['message']?.toString() ?? 'Customer registration updated.',
+      emailSent: data['email_sent'] == true,
+      emailError: data['email_error']?.toString(),
+      duplicatePrevented: data['duplicate_prevented'] == true,
+    );
+  }
+
+  Future<AdminPasskeyApprovalResult> approveLocationRequestsWithPasskey({
+    required List<String> requestIds,
+    int expiresInDays = 30,
+    DateTime? expiresAt,
+    String? adminResponse,
+    bool forceReissue = false,
+  }) async {
+    final data = await _invokeNotifications({
+      'action': 'admin_approve_mineral_request',
+      'request_ids': requestIds,
+      'expires_in_days': expiresInDays,
+      if (expiresAt != null) 'expires_at': expiresAt.toUtc().toIso8601String(),
+      if (adminResponse != null && adminResponse.trim().isNotEmpty)
+        'admin_response': adminResponse.trim(),
+      if (forceReissue) 'force_reissue': true,
+    });
+    if (data['success'] != true) {
+      throw Exception(
+          data['message']?.toString() ?? 'Failed to approve location request.');
+    }
+    return AdminPasskeyApprovalResult(
+      success: true,
+      approvedCount: (data['approved_count'] as num?)?.toInt() ?? requestIds.length,
+      passkeyHint: data['passkey_hint']?.toString(),
+      expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
+      emailSent: data['email_sent'] == true,
+      emailError: data['email_error']?.toString(),
+      duplicatePrevented: data['duplicate_prevented'] == true,
+      message: data['message']?.toString() ?? 'Approved & passkey emailed.',
+    );
+  }
+
+  Future<AdminActionResult> reviewLocationAccessRequest({
     required String requestId,
     required String action,
     String? adminResponse,
+    int expiresInDays = 30,
+    DateTime? expiresAt,
   }) async {
-    final response = await _client.rpc(
-      'admin_review_location_access_request',
-      params: {
-        'p_request_id': requestId,
-        'p_action': action,
-        'p_admin_response': adminResponse,
-      },
-    );
-    final data = Map<String, dynamic>.from(response as Map);
+    if (action == 'Approve') {
+      final res = await approveLocationRequestsWithPasskey(
+        requestIds: [requestId],
+        expiresInDays: expiresInDays,
+        expiresAt: expiresAt,
+        adminResponse: adminResponse,
+      );
+      return AdminActionResult(
+        success: res.success,
+        message: res.message,
+        emailSent: res.emailSent,
+        emailError: res.emailError,
+        duplicatePrevented: res.duplicatePrevented,
+      );
+    }
+
+    final data = await _invokeNotifications({
+      'action': 'admin_reject_or_revoke_mineral_request',
+      'request_id': requestId,
+      'review_action': action, // 'Reject' or 'Revoke'
+      if (adminResponse != null && adminResponse.trim().isNotEmpty)
+        'admin_response': adminResponse.trim(),
+    });
     if (data['success'] != true) {
       throw Exception(
           data['message']?.toString() ?? 'Failed to update location request.');
     }
+    return AdminActionResult(
+      success: true,
+      message: data['message']?.toString() ?? 'Request updated.',
+      emailSent: data['email_sent'] == true,
+      emailError: data['email_error']?.toString(),
+      duplicatePrevented: data['duplicate_prevented'] == true,
+    );
   }
 
   Future<({double latitude, double longitude})?> fetchExactCoordinatesForAdmin(
@@ -1477,6 +1666,10 @@ class AdminManagedUser {
   final String mobileNumber;
   final bool isAdmin;
   final String? adminRole;
+  final String approvalStatus; // Pending, Approved, Rejected
+  final String? rejectionReason;
+  final DateTime? approvedAt;
+  final DateTime? rejectedAt;
   final DateTime? emailConfirmedAt;
   final DateTime? lastSignInAt;
   final DateTime? bannedUntil;
@@ -1494,6 +1687,10 @@ class AdminManagedUser {
     this.mobileNumber = '',
     this.isAdmin = false,
     this.adminRole,
+    this.approvalStatus = 'Approved',
+    this.rejectionReason,
+    this.approvedAt,
+    this.rejectedAt,
     this.emailConfirmedAt,
     this.lastSignInAt,
     this.bannedUntil,
@@ -1510,9 +1707,15 @@ class AdminManagedUser {
   bool get isSuspended =>
       bannedUntil != null && bannedUntil!.isAfter(DateTime.now().toUtc());
 
+  bool get isPendingApproval => !isAdmin && approvalStatus == 'Pending';
+  bool get isApprovedCustomer => isAdmin || approvalStatus == 'Approved';
+  bool get isRejectedCustomer => !isAdmin && approvalStatus == 'Rejected';
+
   String get accountStatusLabel {
     if (isSuspended) return 'Suspended';
     if (!isEmailConfirmed) return 'Unverified';
+    if (!isAdmin && approvalStatus == 'Pending') return 'Pending';
+    if (!isAdmin && approvalStatus == 'Rejected') return 'Rejected';
     return 'Active';
   }
 
@@ -1523,15 +1726,28 @@ class AdminManagedUser {
   }
 
   factory AdminManagedUser.fromJson(Map<String, dynamic> json) {
+    final isAdmin = json['is_admin'] == true;
+    final confirmedAt =
+        DateTime.tryParse(json['email_confirmed_at']?.toString() ?? '');
+    final rawApproval = json['approval_status']?.toString();
+    final resolvedApproval = isAdmin
+        ? 'Approved'
+        : (rawApproval != null && rawApproval.isNotEmpty
+            ? rawApproval
+            : (confirmedAt != null ? 'Approved' : 'Pending'));
+
     return AdminManagedUser(
       id: json['user_id']?.toString() ?? '',
       email: json['email']?.toString() ?? '',
       fullName: json['full_name']?.toString() ?? '',
       mobileNumber: json['mobile_number']?.toString() ?? '',
-      isAdmin: json['is_admin'] == true,
+      isAdmin: isAdmin,
       adminRole: json['admin_role']?.toString(),
-      emailConfirmedAt:
-          DateTime.tryParse(json['email_confirmed_at']?.toString() ?? ''),
+      approvalStatus: resolvedApproval,
+      rejectionReason: json['rejection_reason']?.toString(),
+      approvedAt: DateTime.tryParse(json['approved_at']?.toString() ?? ''),
+      rejectedAt: DateTime.tryParse(json['rejected_at']?.toString() ?? ''),
+      emailConfirmedAt: confirmedAt,
       lastSignInAt:
           DateTime.tryParse(json['last_sign_in_at']?.toString() ?? ''),
       bannedUntil: DateTime.tryParse(json['banned_until']?.toString() ?? ''),
@@ -1546,6 +1762,48 @@ class AdminManagedUser {
   }
 }
 
+class EmailNotificationLogRecord {
+  final String id;
+  final String eventType;
+  final String recipientEmail;
+  final String subject;
+  final String status; // Pending, Sent, Failed
+  final String? providerMessageId;
+  final String? errorMessage;
+  final int attempts;
+  final DateTime createdAt;
+  final DateTime? sentAt;
+
+  const EmailNotificationLogRecord({
+    required this.id,
+    required this.eventType,
+    required this.recipientEmail,
+    required this.subject,
+    required this.status,
+    this.providerMessageId,
+    this.errorMessage,
+    this.attempts = 1,
+    required this.createdAt,
+    this.sentAt,
+  });
+
+  factory EmailNotificationLogRecord.fromJson(Map<String, dynamic> json) {
+    return EmailNotificationLogRecord(
+      id: json['id']?.toString() ?? '',
+      eventType: json['event_type']?.toString() ?? '',
+      recipientEmail: json['recipient_email']?.toString() ?? '',
+      subject: json['subject']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'Pending',
+      providerMessageId: json['provider_message_id']?.toString(),
+      errorMessage: json['error_message']?.toString(),
+      attempts: (json['attempts'] as num?)?.toInt() ?? 1,
+      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ??
+          DateTime.now().toUtc(),
+      sentAt: DateTime.tryParse(json['sent_at']?.toString() ?? ''),
+    );
+  }
+}
+
 class AdminDashboardSnapshot {
   final List<MineralCatalogItem> minerals;
   final List<MineralAccessRequestRecord> requests;
@@ -1555,6 +1813,7 @@ class AdminDashboardSnapshot {
   final bool locationSchemaMissing;
   final List<AdminManagedUser> users;
   final bool userSchemaMissing;
+  final List<EmailNotificationLogRecord> emailLogs;
 
   const AdminDashboardSnapshot({
     required this.minerals,
@@ -1565,6 +1824,7 @@ class AdminDashboardSnapshot {
     this.locationSchemaMissing = false,
     this.users = const [],
     this.userSchemaMissing = false,
+    this.emailLogs = const [],
   });
 
   int get totalRequests => requests.length;
@@ -1578,24 +1838,133 @@ class AdminDashboardSnapshot {
       passkeys.where((p) => p.isEffectiveActive).length;
   int get pendingLocationRequests =>
       locationRequests.where((r) => r.status == 'Pending').length;
+  int get approvedLocationRequests =>
+      locationRequests.where((r) => r.status == 'Approved').length;
+  int get rejectedLocationRequests => locationRequests
+      .where((r) => r.status == 'Rejected' || r.status == 'Revoked')
+      .length;
+
   int get totalUsersCount => users.length;
+  int get totalCustomersCount => users.where((u) => !u.isAdmin).length;
+  int get pendingRegistrationCount =>
+      users.where((u) => !u.isAdmin && u.approvalStatus == 'Pending').length;
+  int get approvedCustomersCount =>
+      users.where((u) => !u.isAdmin && u.approvalStatus == 'Approved').length;
+  int get rejectedCustomersCount =>
+      users.where((u) => !u.isAdmin && u.approvalStatus == 'Rejected').length;
+
   int get activeUsersCount =>
       users.where((u) => !u.isSuspended && u.isEmailConfirmed).length;
   int get unverifiedUsersCount =>
       users.where((u) => !u.isSuspended && !u.isEmailConfirmed).length;
   int get suspendedUsersCount => users.where((u) => u.isSuspended).length;
   int get adminsCount => users.where((u) => u.isAdmin).length;
+  int get failedEmailLogsCount =>
+      emailLogs.where((e) => e.status == 'Failed').length;
+}
+
+class CustomerAccountStatus {
+  final bool authenticated;
+  final String userId;
+  final String email;
+  final String fullName;
+  final String mobileNumber;
+  final bool isAdmin;
+  final String approvalStatus; // Unauthenticated, Pending, Approved, Rejected
+  final String? rejectionReason;
+
+  const CustomerAccountStatus({
+    required this.authenticated,
+    this.userId = '',
+    this.email = '',
+    this.fullName = '',
+    this.mobileNumber = '',
+    this.isAdmin = false,
+    required this.approvalStatus,
+    this.rejectionReason,
+  });
+
+  factory CustomerAccountStatus.fromJson(Map<String, dynamic> json) {
+    return CustomerAccountStatus(
+      authenticated: json['authenticated'] == true,
+      userId: json['user_id']?.toString() ?? '',
+      email: json['email']?.toString() ?? '',
+      fullName: json['full_name']?.toString() ?? '',
+      mobileNumber: json['mobile_number']?.toString() ?? '',
+      isAdmin: json['is_admin'] == true,
+      approvalStatus: json['approval_status']?.toString() ?? 'Pending',
+      rejectionReason: json['rejection_reason']?.toString(),
+    );
+  }
 }
 
 class CustomerAuthResult {
   final bool success;
   final String message;
   final bool requiresEmailConfirmation;
+  final String? approvalStatus;
 
   const CustomerAuthResult({
     required this.success,
     required this.message,
     this.requiresEmailConfirmation = false,
+    this.approvalStatus,
+  });
+}
+
+class PasskeyVerificationResult {
+  final bool valid;
+  final String code;
+  final String message;
+  final String? passkeyHint;
+  final DateTime? expiresAt;
+  final int unlockedCount;
+
+  const PasskeyVerificationResult({
+    required this.valid,
+    required this.code,
+    required this.message,
+    this.passkeyHint,
+    this.expiresAt,
+    this.unlockedCount = 0,
+  });
+}
+
+class AdminActionResult {
+  final bool success;
+  final String message;
+  final bool emailSent;
+  final String? emailError;
+  final bool duplicatePrevented;
+
+  const AdminActionResult({
+    required this.success,
+    required this.message,
+    this.emailSent = false,
+    this.emailError,
+    this.duplicatePrevented = false,
+  });
+}
+
+class AdminPasskeyApprovalResult {
+  final bool success;
+  final int approvedCount;
+  final String? passkeyHint;
+  final DateTime? expiresAt;
+  final bool emailSent;
+  final String? emailError;
+  final bool duplicatePrevented;
+  final String message;
+
+  const AdminPasskeyApprovalResult({
+    required this.success,
+    required this.approvedCount,
+    this.passkeyHint,
+    this.expiresAt,
+    this.emailSent = false,
+    this.emailError,
+    this.duplicatePrevented = false,
+    required this.message,
   });
 }
 
@@ -1607,6 +1976,9 @@ class LocationAccessCoordinateResult {
   final DateTime? requestedAt;
   final DateTime? reviewedAt;
   final String? adminResponse;
+  final bool passkeyRequired;
+  final String? passkeyHint;
+  final DateTime? passkeyExpiresAt;
   final double? exactLatitude;
   final double? exactLongitude;
   final String? errorMessage;
@@ -1620,6 +1992,9 @@ class LocationAccessCoordinateResult {
     this.requestedAt,
     this.reviewedAt,
     this.adminResponse,
+    this.passkeyRequired = false,
+    this.passkeyHint,
+    this.passkeyExpiresAt,
     this.exactLatitude,
     this.exactLongitude,
     this.errorMessage,
@@ -1659,6 +2034,12 @@ class LocationAccessRequestRecord {
   final DateTime requestedAt;
   final DateTime? reviewedAt;
   final String? reviewedBy;
+  final bool requiresPasskey;
+  final String? passkeyId;
+  final DateTime? passkeyVerifiedAt;
+  final String? passkeyHint;
+  final String? passkeyStatus;
+  final DateTime? passkeyExpiresAt;
 
   const LocationAccessRequestRecord({
     required this.id,
@@ -1676,9 +2057,21 @@ class LocationAccessRequestRecord {
     required this.requestedAt,
     this.reviewedAt,
     this.reviewedBy,
+    this.requiresPasskey = false,
+    this.passkeyId,
+    this.passkeyVerifiedAt,
+    this.passkeyHint,
+    this.passkeyStatus,
+    this.passkeyExpiresAt,
   });
 
+  bool get needsPasskeyActivation =>
+      status == 'Approved' && requiresPasskey && passkeyVerifiedAt == null;
+
   factory LocationAccessRequestRecord.fromJson(Map<String, dynamic> json) {
+    final pk = json['_passkey'] is Map
+        ? Map<String, dynamic>.from(json['_passkey'] as Map)
+        : null;
     return LocationAccessRequestRecord(
       id: json['id']?.toString() ?? '',
       userId: json['user_id']?.toString() ?? '',
@@ -1696,6 +2089,14 @@ class LocationAccessRequestRecord {
           DateTime.now().toUtc(),
       reviewedAt: DateTime.tryParse(json['reviewed_at']?.toString() ?? ''),
       reviewedBy: json['reviewed_by']?.toString(),
+      requiresPasskey: json['requires_passkey'] == true,
+      passkeyId: json['passkey_id']?.toString(),
+      passkeyVerifiedAt:
+          DateTime.tryParse(json['passkey_verified_at']?.toString() ?? ''),
+      passkeyHint: pk?['passkey_hint']?.toString(),
+      passkeyStatus: pk?['status']?.toString(),
+      passkeyExpiresAt:
+          DateTime.tryParse(pk?['expires_at']?.toString() ?? ''),
     );
   }
 }

@@ -33,8 +33,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String? _authError;
 
   // Dashboard navigation & data state
-  // 0 = Mineral Location Access Requests, 1 = User Management,
-  // 2 = Coordinate Audit Log, 3 = Protected Minerals (11)
+  // 0 = Mineral Location Access Requests, 1 = User & Customer Approvals,
+  // 2 = Email Notification Status, 3 = Coordinate Audit Log, 4 = Protected Minerals (11)
   int _selectedSection = 0;
   bool _loadingData = false;
   String? _dataError;
@@ -47,19 +47,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   final _locReqSearchController = TextEditingController();
   final _userHorizontalCtrl = ScrollController();
   final _userSearchController = TextEditingController();
+  final _emailLogHorizontalCtrl = ScrollController();
+  final _emailLogSearchController = TextEditingController();
   final _logSearchController = TextEditingController();
   String _locReqSearchQuery = '';
   String _locReqStatusFilter = 'All'; // All, Pending, Approved, Rejected, Revoked
   String _locReqMineralFilter = 'All';
   String _userSearchQuery = '';
   String _userRoleFilter = 'All'; // All, Admin, Customer
-  String _userStatusFilter = 'All'; // All, Active, Unverified, Suspended
+  String _userStatusFilter =
+      'All'; // All, Pending, Active, Rejected, Unverified, Suspended
+  String _emailLogSearchQuery = '';
+  String _emailLogStatusFilter = 'All'; // All, Sent, Failed, Pending
   String _logSearchQuery = '';
   String _logActionFilter = 'All';
 
   @override
   void initState() {
     super.initState();
+    _applyInitialQueryParams();
     _initAdminAuth();
     _authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
       if (data.event == AuthChangeEvent.initialSession) return;
@@ -67,6 +73,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _verifyAdminAccess();
       }
     });
+  }
+
+  void _applyInitialQueryParams() {
+    final params = Uri.base.queryParameters;
+    final section = params['section']?.toLowerCase().trim();
+    if (section == 'users') {
+      _selectedSection = 1;
+    } else if (section == 'emails') {
+      _selectedSection = 2;
+    } else if (section == 'logs') {
+      _selectedSection = 3;
+    } else if (section == 'minerals') {
+      _selectedSection = 4;
+    } else if (section == 'requests') {
+      _selectedSection = 0;
+    }
+    final userId = params['userId']?.trim() ?? '';
+    if (userId.isNotEmpty) {
+      _selectedSection = 1;
+      _userSearchQuery = userId;
+      _userSearchController.text = userId;
+    }
   }
 
   @override
@@ -79,6 +107,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     _locReqSearchController.dispose();
     _userHorizontalCtrl.dispose();
     _userSearchController.dispose();
+    _emailLogHorizontalCtrl.dispose();
+    _emailLogSearchController.dispose();
     _logSearchController.dispose();
     super.dispose();
   }
@@ -786,16 +816,27 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   index: 1,
                   icon: Icons.manage_accounts_outlined,
                   label: 'User Management',
-                  badgeCount: _snapshot?.totalUsersCount,
-                  badgeColor: const Color(0xFF9E6B3B),
+                  badgeCount: (_snapshot?.pendingRegistrationCount ?? 0) > 0
+                      ? _snapshot!.pendingRegistrationCount
+                      : _snapshot?.totalUsersCount,
+                  badgeColor: (_snapshot?.pendingRegistrationCount ?? 0) > 0
+                      ? const Color(0xFFD97706)
+                      : const Color(0xFF9E6B3B),
                 ),
                 _sidebarNavItem(
                   index: 2,
+                  icon: Icons.mark_email_read_outlined,
+                  label: 'Email Notification Status',
+                  badgeCount: _snapshot?.failedEmailLogsCount,
+                  badgeColor: const Color(0xFFB91C1C),
+                ),
+                _sidebarNavItem(
+                  index: 3,
                   icon: Icons.history_rounded,
                   label: 'Coordinate Audit Log',
                 ),
                 _sidebarNavItem(
-                  index: 3,
+                  index: 4,
                   icon: Icons.shield_outlined,
                   label: 'Protected Minerals (11)',
                 ),
@@ -1021,26 +1062,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String _sectionTitle() {
     switch (_selectedSection) {
       case 1:
-        return 'User Management';
+        return 'Customer Approvals & User Management';
       case 2:
-        return 'Coordinate Access Audit Log';
+        return 'Email Notification Status';
       case 3:
+        return 'Coordinate Access & Approval Audit Log';
+      case 4:
         return 'Protected Minerals (11)';
       default:
-        return 'Mineral Location Access Requests';
+        return '11 Minerals Location Access Requests';
     }
   }
 
   String _sectionSubtitle() {
     switch (_selectedSection) {
       case 1:
-        return 'Manage registered customers and administrators, verify accounts, update profiles, and control access';
+        return 'Review pending customer registrations, approve or reject accounts, and manage user status';
       case 2:
-        return 'Real-time audit history of exact Latitude & Longitude requests, approvals, rejections, revocations, and views';
+        return 'Monitor Resend email delivery logs for registrations, approvals, rejections, and passkeys';
       case 3:
-        return '11 strategic minerals whose exact coordinates require Admin location approval';
+        return 'Real-time audit history of exact Latitude & Longitude requests, passkeys, approvals, and views';
+      case 4:
+        return '11 strategic minerals whose exact coordinates require Admin approval and passkey verification';
       default:
-        return 'Review customer requests and approve, reject, or revoke exact geographical coordinate access';
+        return 'Review customer 11 Minerals requests, generate secure passkeys, and send approval emails';
     }
   }
 
@@ -1235,6 +1280,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             else if (_selectedSection == 1)
               _buildUserManagementSection(snapshot, isDesktop)
             else if (_selectedSection == 2)
+              _buildEmailLogsSection(snapshot, isDesktop)
+            else if (_selectedSection == 3)
               _buildLocationAuditLogTabSection(snapshot)
             else
               _buildRestrictedMineralsSection(snapshot),
@@ -1246,85 +1293,120 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildSummaryCards(AdminDashboardSnapshot snapshot) {
     final isUsersView = _selectedSection == 1;
+    final isEmailsView = _selectedSection == 2;
     final locTotal = snapshot.locationRequests.length;
     final locPending = snapshot.pendingLocationRequests;
-    final locApproved =
-        snapshot.locationRequests.where((r) => r.status == 'Approved').length;
-    final locRejectedOrRevoked = snapshot.locationRequests
-        .where((r) => r.status == 'Rejected' || r.status == 'Revoked')
-        .length;
+    final locApproved = snapshot.approvedLocationRequests;
+    final locRejectedOrRevoked = snapshot.rejectedLocationRequests;
 
     final cards = isUsersView
         ? [
             _StatCardData(
-              title: 'Total Users',
-              subtitle: 'All registered accounts',
-              count: snapshot.totalUsersCount,
+              title: 'Total Customers',
+              subtitle: '${snapshot.adminsCount} portal admin(s)',
+              count: snapshot.totalCustomersCount,
               icon: Icons.groups_outlined,
               color: _AdminColors.bronze,
               bgColor: _AdminColors.champagne,
             ),
             _StatCardData(
-              title: 'Active Verified',
-              subtitle: 'Email verified & active',
-              count: snapshot.activeUsersCount,
-              icon: Icons.verified_user_outlined,
-              color: const Color(0xFF15803D),
-              bgColor: const Color(0xFFDCFCE7),
-            ),
-            _StatCardData(
-              title: 'Unverified / Suspended',
-              subtitle:
-                  '${snapshot.unverifiedUsersCount} unverified • ${snapshot.suspendedUsersCount} suspended',
-              count:
-                  snapshot.unverifiedUsersCount + snapshot.suspendedUsersCount,
-              icon: Icons.mark_email_unread_outlined,
-              color: const Color(0xFFC2410C),
-              bgColor: const Color(0xFFFFF7ED),
-            ),
-            _StatCardData(
-              title: 'Administrators',
-              subtitle: 'Authorized portal admins',
-              count: snapshot.adminsCount,
-              icon: Icons.admin_panel_settings_outlined,
-              color: const Color(0xFF475569),
-              bgColor: const Color(0xFFF1F5F9),
-            ),
-          ]
-        : [
-            _StatCardData(
-              title: 'Location Requests',
-              subtitle: 'All coordinate requests',
-              count: locTotal,
-              icon: Icons.pin_drop_outlined,
-              color: _AdminColors.bronze,
-              bgColor: _AdminColors.champagne,
-            ),
-            _StatCardData(
-              title: 'Pending Review',
-              subtitle: 'Awaiting admin decision',
-              count: locPending,
+              title: 'Pending Registrations',
+              subtitle: 'Awaiting registration approval',
+              count: snapshot.pendingRegistrationCount,
               icon: Icons.hourglass_top_rounded,
               color: const Color(0xFFC2410C),
               bgColor: const Color(0xFFFFF7ED),
             ),
             _StatCardData(
-              title: 'Approved Coordinates',
-              subtitle: 'Exact Lat/Lon granted',
-              count: locApproved,
-              icon: Icons.verified_outlined,
+              title: 'Approved Customers',
+              subtitle: 'Verified & active access',
+              count: snapshot.approvedCustomersCount,
+              icon: Icons.verified_user_outlined,
               color: const Color(0xFF15803D),
               bgColor: const Color(0xFFDCFCE7),
             ),
             _StatCardData(
-              title: 'Rejected / Revoked',
-              subtitle: 'Denied or revoked access',
-              count: locRejectedOrRevoked,
-              icon: Icons.block_rounded,
-              color: const Color(0xFF475569),
-              bgColor: const Color(0xFFF1F5F9),
+              title: 'Rejected Customers',
+              subtitle: '${snapshot.suspendedUsersCount} suspended',
+              count: snapshot.rejectedCustomersCount,
+              icon: Icons.person_off_outlined,
+              color: const Color(0xFFB91C1C),
+              bgColor: const Color(0xFFFEF2F2),
             ),
-          ];
+          ]
+        : isEmailsView
+            ? [
+                _StatCardData(
+                  title: 'Total Emails',
+                  subtitle: 'All logged notifications',
+                  count: snapshot.emailLogs.length,
+                  icon: Icons.mail_outline_rounded,
+                  color: _AdminColors.bronze,
+                  bgColor: _AdminColors.champagne,
+                ),
+                _StatCardData(
+                  title: 'Delivered (Sent)',
+                  subtitle: 'Dispatched via Resend',
+                  count: snapshot.emailLogs
+                      .where((e) => e.status == 'Sent')
+                      .length,
+                  icon: Icons.mark_email_read_outlined,
+                  color: const Color(0xFF15803D),
+                  bgColor: const Color(0xFFDCFCE7),
+                ),
+                _StatCardData(
+                  title: 'Pending Delivery',
+                  subtitle: 'Queued notifications',
+                  count: snapshot.emailLogs
+                      .where((e) => e.status == 'Pending')
+                      .length,
+                  icon: Icons.schedule_send_outlined,
+                  color: const Color(0xFFC2410C),
+                  bgColor: const Color(0xFFFFF7ED),
+                ),
+                _StatCardData(
+                  title: 'Failed Deliveries',
+                  subtitle: 'Requires attention',
+                  count: snapshot.failedEmailLogsCount,
+                  icon: Icons.error_outline_rounded,
+                  color: const Color(0xFFB91C1C),
+                  bgColor: const Color(0xFFFEF2F2),
+                ),
+              ]
+            : [
+                _StatCardData(
+                  title: 'All Minerals Requests',
+                  subtitle: 'Total submitted requests',
+                  count: locTotal,
+                  icon: Icons.pin_drop_outlined,
+                  color: _AdminColors.bronze,
+                  bgColor: _AdminColors.champagne,
+                ),
+                _StatCardData(
+                  title: 'Pending Minerals Requests',
+                  subtitle: 'Awaiting passkey approval',
+                  count: locPending,
+                  icon: Icons.hourglass_top_rounded,
+                  color: const Color(0xFFC2410C),
+                  bgColor: const Color(0xFFFFF7ED),
+                ),
+                _StatCardData(
+                  title: 'Approved Minerals Requests',
+                  subtitle: 'Passkey issued & active',
+                  count: locApproved,
+                  icon: Icons.verified_outlined,
+                  color: const Color(0xFF15803D),
+                  bgColor: const Color(0xFFDCFCE7),
+                ),
+                _StatCardData(
+                  title: 'Rejected / Revoked',
+                  subtitle: 'Denied or revoked access',
+                  count: locRejectedOrRevoked,
+                  icon: Icons.block_rounded,
+                  color: const Color(0xFF475569),
+                  bgColor: const Color(0xFFF1F5F9),
+                ),
+              ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -1537,66 +1619,214 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _approveLocationRequest(LocationAccessRequestRecord req) async {
     final noteCtrl = TextEditingController(
-      text: 'Exact geographical coordinate access approved.',
+      text: '11 Minerals access approved. Use the emailed passkey to unlock protected coordinates.',
     );
+    int selectedDays = 30;
+    bool useCustomExpiry = false;
+    DateTime customExpiry = DateTime.now().add(const Duration(days: 30));
+
+    final siblingPending = (_snapshot?.locationRequests ?? const [])
+        .where((r) =>
+            r.userId == req.userId &&
+            r.status == 'Pending' &&
+            r.id != req.id)
+        .toList();
+    bool batchApproveSiblings = siblingPending.isNotEmpty;
+
     final confirmed = await _showLtrDialog<bool>(
-      builder: (ctx) => AlertDialog(
-        title: const Text('Approve Exact Location Access'),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _kvLine('Request ID', req.id),
-              _kvLine('Customer / User', req.userName),
-              _kvLine('User ID', req.userId),
-              _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
-              _kvLine('Location', req.locationName),
-              if (req.region.isNotEmpty) _kvLine('Region', req.region),
-              const SizedBox(height: 12),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Admin Response / Approval Note (Optional)',
-                  border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: const Text('Approve Access & Issue Passkey'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 490),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _kvLine('Request ID', req.id),
+                    _kvLine('Customer / User', req.userName),
+                    if (req.userEmail.isNotEmpty)
+                      _kvLine('Customer Email', req.userEmail),
+                    _kvLine('User ID', req.userId),
+                    _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
+                    _kvLine('Location', req.locationName),
+                    if (req.region.isNotEmpty) _kvLine('Region', req.region),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF6F1E9),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: _AdminColors.border),
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.vpn_key_outlined,
+                              size: 18, color: _AdminColors.bronze),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'A secure cryptographic passkey will be generated on the backend, hashed in Supabase, and emailed directly to the customer.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: _AdminColors.inkMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Passkey Validity Period',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.bold,
+                        color: _AdminColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [7, 14, 30, 90].map((d) {
+                        final selected = !useCustomExpiry && selectedDays == d;
+                        return ChoiceChip(
+                          label: Text('$d Days'),
+                          selected: selected,
+                          onSelected: (_) => setDialogState(() {
+                            useCustomExpiry = false;
+                            selectedDays = d;
+                          }),
+                        );
+                      }).followedBy([
+                        ChoiceChip(
+                          label: const Text('Custom Date & Time'),
+                          selected: useCustomExpiry,
+                          onSelected: (_) async {
+                            final pickedDate = await showDatePicker(
+                              context: ctx,
+                              initialDate: customExpiry,
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime.now()
+                                  .add(const Duration(days: 3650)),
+                            );
+                            if (pickedDate == null || !ctx.mounted) return;
+                            final pickedTime = await showTimePicker(
+                              context: ctx,
+                              initialTime:
+                                  TimeOfDay.fromDateTime(customExpiry),
+                            );
+                            if (!ctx.mounted) return;
+                            final t = pickedTime ??
+                                const TimeOfDay(hour: 23, minute: 59);
+                            setDialogState(() {
+                              useCustomExpiry = true;
+                              customExpiry = DateTime(
+                                pickedDate.year,
+                                pickedDate.month,
+                                pickedDate.day,
+                                t.hour,
+                                t.minute,
+                              );
+                            });
+                          },
+                        ),
+                      ]).toList(),
+                    ),
+                    if (useCustomExpiry) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Expires at: ${_formatDateTime(customExpiry)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _AdminColors.bronzeDeep,
+                        ),
+                      ),
+                    ],
+                    if (siblingPending.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      CheckboxListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: batchApproveSiblings,
+                        onChanged: (v) => setDialogState(
+                            () => batchApproveSiblings = v == true),
+                        title: Text(
+                          'Approve all ${siblingPending.length + 1} pending requests from ${req.userName} together (single shared email passkey)',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: noteCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Admin Response / Approval Note (Optional)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF15803D),
-              foregroundColor: Colors.white,
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            icon: const Icon(Icons.check_circle_outline, size: 18),
-            label: const Text('Approve Access'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF15803D),
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                icon: const Icon(Icons.send_rounded, size: 18),
+                label: const Text('Approve & Email Passkey'),
+              ),
+            ],
+          );
+        },
       ),
     );
     final note = noteCtrl.text.trim();
     noteCtrl.dispose();
     if (confirmed != true) return;
 
+    final targetIds = <String>[
+      req.id,
+      if (batchApproveSiblings) ...siblingPending.map((e) => e.id),
+    ];
+
     try {
-      await _service.reviewLocationAccessRequest(
-        requestId: req.id,
-        action: 'Approve',
+      final res = await _service.approveLocationRequestsWithPasskey(
+        requestIds: targetIds,
+        expiresInDays: selectedDays,
+        expiresAt: useCustomExpiry ? customExpiry : null,
         adminResponse: note.isEmpty ? null : note,
+        forceReissue: req.status == 'Approved',
       );
       if (!mounted) return;
-      _showToast(
-        'Location access approved for ${req.userName} (${req.locationName}).',
-      );
+      if (res.duplicatePrevented) {
+        _showToast(res.message);
+      } else if (res.emailSent) {
+        _showToast(
+          'Approved ${res.approvedCount} request(s) for ${req.userName}. Passkey (${res.passkeyHint ?? ''}) emailed to ${req.userEmail}.',
+        );
+      } else {
+        _showToast(
+          'Approved ${res.approvedCount} request(s) (${res.passkeyHint ?? ''}), but email delivery failed: ${res.emailError ?? 'Unknown error'}',
+          isError: true,
+        );
+      }
       await _loadDashboardData(silent: true);
     } catch (e) {
       if (!mounted) return;
@@ -1665,17 +1895,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (confirmed != true) return;
 
     try {
-      await _service.reviewLocationAccessRequest(
+      final res = await _service.reviewLocationAccessRequest(
         requestId: req.id,
         action: isRevoke ? 'Revoke' : 'Reject',
         adminResponse: reason.isEmpty ? null : reason,
       );
       if (!mounted) return;
-      _showToast(
-        isRevoke
-            ? 'Coordinate permission revoked for ${req.userName}.'
-            : 'Location request rejected for ${req.userName}.',
-      );
+      if (res.duplicatePrevented) {
+        _showToast(res.message);
+      } else if (res.emailSent) {
+        _showToast(
+          isRevoke
+              ? 'Access revoked & notification emailed to ${req.userEmail}.'
+              : 'Request rejected & notification emailed to ${req.userEmail}.',
+        );
+      } else {
+        _showToast(
+          'Status updated (${isRevoke ? 'Revoked' : 'Rejected'}), email delivery failed: ${res.emailError ?? 'Unknown'}',
+          isError: true,
+        );
+      }
       await _loadDashboardData(silent: true);
     } catch (e) {
       if (!mounted) return;
@@ -1747,6 +1986,23 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ],
                 if (req.reviewedAt != null)
                   _kvLine('Reviewed At', _formatDateTime(req.reviewedAt!)),
+                if (req.requiresPasskey) ...[
+                  _kvLine(
+                    'Passkey Hint',
+                    req.passkeyHint ?? 'Issued (hidden hash)',
+                  ),
+                  _kvLine(
+                    'Passkey Activation',
+                    req.passkeyVerifiedAt != null
+                        ? 'Verified by customer at ${_formatDateTime(req.passkeyVerifiedAt!)}'
+                        : 'Awaiting customer passkey verification',
+                  ),
+                  if (req.passkeyExpiresAt != null)
+                    _kvLine(
+                      'Passkey Expires',
+                      _formatDateTime(req.passkeyExpiresAt!),
+                    ),
+                ],
                 const Divider(height: 22),
                 const Text(
                   'Protected Coordinates (Admin Only View)',
@@ -2173,7 +2429,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                 ),
               ),
-              DataCell(_buildStatusPill(req.status)),
+              DataCell(
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildStatusPill(req.status),
+                    if (req.requiresPasskey &&
+                        (req.passkeyHint ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        req.passkeyVerifiedAt != null
+                            ? '${req.passkeyHint} • Verified'
+                            : '${req.passkeyHint} • Sent',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: req.passkeyVerifiedAt != null
+                              ? const Color(0xFF15803D)
+                              : _AdminColors.bronzeDeep,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               DataCell(
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -2431,6 +2711,146 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // Section 1: User Management Dashboard
   // ---------------------------------------------------------------------------
 
+  Future<void> _approveCustomerRegistration(AdminManagedUser user) async {
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Approve Customer Registration'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _kvLine('Full Name', user.fullName),
+              _kvLine('Email', user.email),
+              _kvLine(
+                'Mobile Number',
+                user.mobileNumber.isNotEmpty ? user.mobileNumber : 'Not provided',
+              ),
+              _kvLine('User ID', user.id),
+              const SizedBox(height: 10),
+              const Text(
+                'Approving this customer grants access to permitted features and automatically sends a confirmation email via Resend.',
+                style: TextStyle(fontSize: 13, height: 1.4),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF15803D),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.how_to_reg_outlined, size: 18),
+            label: const Text('Approve & Send Email'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final res = await _service.reviewCustomerRegistration(
+        targetUserId: user.id,
+        decision: 'APPROVE',
+      );
+      if (!mounted) return;
+      if (res.duplicatePrevented) {
+        _showToast(res.message);
+      } else if (res.emailSent) {
+        _showToast('Customer approved & confirmation email sent to ${user.email}.');
+      } else {
+        _showToast(
+          'Customer approved, but email failed: ${res.emailError ?? 'Unknown'}',
+          isError: true,
+        );
+      }
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to approve customer: $e', isError: true);
+    }
+  }
+
+  Future<void> _rejectCustomerRegistration(AdminManagedUser user) async {
+    final reasonCtrl = TextEditingController();
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reject Customer Registration'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Reject registration for ${user.fullName} (${user.email})? They will remain blocked from protected customer features and receive a rejection email.',
+                style: const TextStyle(fontSize: 13.5, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Rejection Reason (Optional)',
+                  hintText: 'Include an optional note for the customer',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.person_off_outlined, size: 18),
+            label: const Text('Reject & Send Email'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true) return;
+
+    try {
+      final res = await _service.reviewCustomerRegistration(
+        targetUserId: user.id,
+        decision: 'REJECT',
+        rejectionReason: reason.isEmpty ? null : reason,
+      );
+      if (!mounted) return;
+      if (res.duplicatePrevented) {
+        _showToast(res.message);
+      } else if (res.emailSent) {
+        _showToast('Customer rejected & notification sent to ${user.email}.');
+      } else {
+        _showToast(
+          'Customer rejected, but email failed: ${res.emailError ?? 'Unknown'}',
+          isError: true,
+        );
+      }
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to reject customer: $e', isError: true);
+    }
+  }
+
   Future<void> _confirmAndRunUserAction({
     required AdminManagedUser user,
     required String action,
@@ -2542,6 +2962,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ? _formatDateTime(user.lastSignInAt!)
                       : 'Never signed in',
                 ),
+                if (!user.isAdmin) ...[
+                  _kvLine('Registration Approval', user.approvalStatus),
+                  if ((user.rejectionReason ?? '').isNotEmpty)
+                    _kvLine('Rejection Reason', user.rejectionReason!),
+                ],
                 const Divider(height: 22),
                 Text(
                   'Location Access Requests (${userRequests.length})',
@@ -2601,6 +3026,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ),
         actions: [
+          if (!isSelf && !user.isAdmin && user.approvalStatus != 'Approved')
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF15803D),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _approveCustomerRegistration(user);
+              },
+              icon: const Icon(Icons.how_to_reg_outlined, size: 17),
+              label: const Text('Approve Customer'),
+            ),
+          if (!isSelf && !user.isAdmin && user.approvalStatus == 'Pending')
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFB91C1C),
+              ),
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                _rejectCustomerRegistration(user);
+              },
+              icon: const Icon(Icons.person_off_outlined, size: 17),
+              label: const Text('Reject'),
+            ),
           if (!user.isEmailConfirmed)
             ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
@@ -2828,8 +3278,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   overflow: TextOverflow.ellipsis),
                             ),
                             DropdownMenuItem(
+                              value: 'Pending',
+                              child: Text('Pending Approval',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
                               value: 'Active',
-                              child: Text('Active',
+                              child: Text('Approved / Active',
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            DropdownMenuItem(
+                              value: 'Rejected',
+                              child: Text('Rejected',
                                   overflow: TextOverflow.ellipsis),
                             ),
                             DropdownMenuItem(
@@ -3004,6 +3464,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       color: const Color(0xFF334155),
                       onPressed: () => _showUserDetailsDialog(u, allRequests),
                     ),
+                    if (!isSelf && !u.isAdmin && u.approvalStatus != 'Approved')
+                      _buildTableActionIcon(
+                        tooltip: 'Approve Customer Registration',
+                        icon: Icons.how_to_reg_outlined,
+                        color: const Color(0xFF15803D),
+                        onPressed: () => _approveCustomerRegistration(u),
+                      ),
+                    if (!isSelf && !u.isAdmin && u.approvalStatus == 'Pending')
+                      _buildTableActionIcon(
+                        tooltip: 'Reject Customer Registration',
+                        icon: Icons.person_off_outlined,
+                        color: const Color(0xFFB91C1C),
+                        onPressed: () => _rejectCustomerRegistration(u),
+                      ),
                     if (!u.isEmailConfirmed)
                       _buildTableActionIcon(
                         tooltip: 'Verify User Email',
@@ -3141,6 +3615,25 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     icon: const Icon(Icons.visibility_outlined, size: 16),
                     label: const Text('Details'),
                   ),
+                  if (!isSelf && !u.isAdmin && u.approvalStatus != 'Approved')
+                    ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF15803D),
+                        foregroundColor: Colors.white,
+                      ),
+                      onPressed: () => _approveCustomerRegistration(u),
+                      icon: const Icon(Icons.how_to_reg_outlined, size: 16),
+                      label: const Text('Approve'),
+                    ),
+                  if (!isSelf && !u.isAdmin && u.approvalStatus == 'Pending')
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: const Color(0xFFB91C1C),
+                      ),
+                      onPressed: () => _rejectCustomerRegistration(u),
+                      icon: const Icon(Icons.person_off_outlined, size: 16),
+                      label: const Text('Reject'),
+                    ),
                   if (!u.isEmailConfirmed)
                     ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
@@ -3195,7 +3688,213 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Section 2: Coordinate Audit Log Tab
+  // Section 2: Email Notification Status Tab (Resend Delivery Monitoring)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildEmailLogsSection(
+      AdminDashboardSnapshot snapshot, bool isDesktop) {
+    final q = _emailLogSearchQuery.trim().toLowerCase();
+    final filtered = snapshot.emailLogs.where((log) {
+      if (_emailLogStatusFilter != 'All' &&
+          log.status != _emailLogStatusFilter) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final match = log.recipientEmail.toLowerCase().contains(q) ||
+            log.subject.toLowerCase().contains(q) ||
+            log.eventType.toLowerCase().contains(q) ||
+            (log.providerMessageId ?? '').toLowerCase().contains(q) ||
+            (log.errorMessage ?? '').toLowerCase().contains(q);
+        if (!match) return false;
+      }
+      return true;
+    }).toList();
+
+    return _buildSurfaceCard(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Email Notification Delivery Log (Resend)',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: _AdminColors.ink,
+                      ),
+                    ),
+                  ),
+                  _buildSectionCountBadge(filtered.length, 'email'),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: isDesktop ? 320 : double.infinity,
+                    child: TextField(
+                      controller: _emailLogSearchController,
+                      onChanged: (v) =>
+                          setState(() => _emailLogSearchQuery = v),
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search recipient, subject, event, or message ID...',
+                        prefixIcon:
+                            const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: _emailLogSearchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _emailLogSearchController.clear();
+                                  setState(() => _emailLogSearchQuery = '');
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _emailLogStatusFilter,
+                      isExpanded: true,
+                      isDense: true,
+                      decoration:
+                          const InputDecoration(labelText: 'Delivery Status'),
+                      items: const [
+                        DropdownMenuItem(
+                            value: 'All', child: Text('All Statuses')),
+                        DropdownMenuItem(value: 'Sent', child: Text('Sent')),
+                        DropdownMenuItem(
+                            value: 'Pending', child: Text('Pending')),
+                        DropdownMenuItem(
+                            value: 'Failed', child: Text('Failed')),
+                      ],
+                      onChanged: (v) =>
+                          setState(() => _emailLogStatusFilter = v ?? 'All'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: _AdminColors.border),
+        if (filtered.isEmpty)
+          _buildEmptyState(
+            icon: Icons.mark_email_read_outlined,
+            title: 'No Email Notifications Recorded',
+            subtitle:
+                'Registration alerts, customer approvals/rejections, and 11 Minerals passkey emails sent via Resend will appear here.',
+          )
+        else
+          _buildResponsiveDataTable(
+            controller: _emailLogHorizontalCtrl,
+            child: DataTable(
+              columnSpacing: 16,
+              horizontalMargin: 18,
+              headingRowHeight: 46,
+              dividerThickness: 0.8,
+              headingRowColor:
+                  WidgetStateProperty.all(_AdminColors.surfaceWarm),
+              dataRowMinHeight: 64,
+              dataRowMaxHeight: 108,
+              columns: const [
+                DataColumn(label: Text('EVENT', style: _thStyle)),
+                DataColumn(label: Text('RECIPIENT', style: _thStyle)),
+                DataColumn(label: Text('SUBJECT', style: _thStyle)),
+                DataColumn(label: Text('STATUS', style: _thStyle)),
+                DataColumn(label: Text('DETAILS / ID', style: _thStyle)),
+                DataColumn(label: Text('TIMESTAMP', style: _thStyle)),
+              ],
+              rows: filtered.map((log) {
+                return DataRow(
+                  cells: [
+                    DataCell(
+                      Text(
+                        log.eventType,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: _AdminColors.ink,
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 210),
+                        child: Text(
+                          log.recipientEmail,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: _AdminColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 240),
+                        child: Text(
+                          log.subject,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: _AdminColors.inkMuted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    DataCell(_buildStatusPill(log.status)),
+                    DataCell(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 210),
+                        child: Text(
+                          log.status == 'Failed'
+                              ? (log.errorMessage ?? 'Delivery failed')
+                              : (log.providerMessageId ?? '—'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: log.status == 'Failed'
+                                ? const Color(0xFFB91C1C)
+                                : _AdminColors.inkSubtle,
+                          ),
+                        ),
+                      ),
+                    ),
+                    DataCell(
+                      Text(
+                        _formatDateTime(log.sentAt ?? log.createdAt),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: _AdminColors.inkMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }).toList(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Section 3: Coordinate Audit Log Tab
   // ---------------------------------------------------------------------------
 
   Widget _buildLocationAuditLogTabSection(AdminDashboardSnapshot snapshot) {
@@ -3283,6 +3982,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         DropdownMenuItem(
                           value: 'APPROVED',
                           child: Text('APPROVED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PASSKEY_GENERATED',
+                          child: Text('PASSKEY_GENERATED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PASSKEY_VERIFIED',
+                          child: Text('PASSKEY_VERIFIED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PASSKEY_INVALID',
+                          child: Text('PASSKEY_INVALID'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PASSKEY_EXPIRED',
+                          child: Text('PASSKEY_EXPIRED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'RATE_LIMITED',
+                          child: Text('RATE_LIMITED'),
                         ),
                         DropdownMenuItem(
                           value: 'REJECTED',
@@ -3617,12 +4336,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     switch (status) {
       case 'Approved':
       case 'Active':
+      case 'Sent':
         fg = const Color(0xFF15803D);
         bg = const Color(0xFFECFDF5);
         border = const Color(0xFFA7F3D0);
         break;
       case 'Rejected':
       case 'Suspended':
+      case 'Failed':
         fg = const Color(0xFFB91C1C);
         bg = const Color(0xFFFEF2F2);
         border = const Color(0xFFFECACA);

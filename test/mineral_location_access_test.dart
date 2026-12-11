@@ -234,6 +234,98 @@ void main() {
       expect(snap.suspendedUsersCount, 1);
       expect(snap.adminsCount, 1);
     });
+
+    test(
+      'Registration approval statuses, passkey flags & EmailNotificationLogRecord parse accurately',
+      () {
+        final pendingCustomer = AdminManagedUser.fromJson({
+          'user_id': 'u4',
+          'email': 'pending@example.com',
+          'full_name': 'Sami',
+          'mobile_number': '+966509998877',
+          'is_admin': false,
+          'approval_status': 'Pending',
+          'email_confirmed_at': '2026-12-11T05:00:00Z',
+          'created_at': '2026-12-11T05:00:00Z',
+        });
+        final rejectedCustomer = AdminManagedUser.fromJson({
+          'user_id': 'u5',
+          'email': 'rejected@example.com',
+          'full_name': 'Tariq',
+          'is_admin': false,
+          'approval_status': 'Rejected',
+          'rejection_reason': 'Incomplete verification documents',
+          'email_confirmed_at': '2026-12-11T05:00:00Z',
+          'created_at': '2026-12-11T05:00:00Z',
+        });
+
+        expect(pendingCustomer.accountStatusLabel, 'Pending');
+        expect(pendingCustomer.isPendingApproval, isTrue);
+        expect(rejectedCustomer.accountStatusLabel, 'Rejected');
+        expect(rejectedCustomer.isRejectedCustomer, isTrue);
+        expect(rejectedCustomer.rejectionReason,
+            'Incomplete verification documents');
+
+        final reqPasskey = LocationAccessRequestRecord.fromJson({
+          'id': 'req-pk-1',
+          'user_id': 'u4',
+          'user_name': 'Sami',
+          'user_email': 'pending@example.com',
+          'mineral_key': 'Gold',
+          'location_key': 'Gold_0001',
+          'location_name': 'Mahd Ad Dhahab',
+          'region': 'Al Madinah',
+          'status': 'Approved',
+          'requires_passkey': true,
+          'passkey_id': 'pk-1',
+          'requested_at': '2026-12-11T05:00:00Z',
+          '_passkey': {
+            'passkey_hint': '••••-A7K9',
+            'status': 'Active',
+            'expires_at': '2027-01-10T05:00:00Z',
+          },
+        });
+        expect(reqPasskey.needsPasskeyActivation, isTrue);
+        expect(reqPasskey.passkeyHint, '••••-A7K9');
+
+        final emailLog = EmailNotificationLogRecord.fromJson({
+          'id': 'em-1',
+          'event_type': 'MINERAL_REQUEST_APPROVED_PASSKEY',
+          'recipient_email': 'pending@example.com',
+          'subject': 'Your 11 Minerals Access Request Has Been Approved',
+          'status': 'Sent',
+          'provider_message_id': 're_msg_123',
+          'created_at': '2026-12-11T05:10:00Z',
+        });
+        expect(emailLog.status, 'Sent');
+        expect(emailLog.providerMessageId, 're_msg_123');
+
+        final snap = AdminDashboardSnapshot(
+          minerals: const [],
+          requests: const [],
+          passkeys: const [],
+          users: [pendingCustomer, rejectedCustomer],
+          locationRequests: [reqPasskey],
+          emailLogs: [
+            emailLog,
+            EmailNotificationLogRecord(
+              id: 'em-2',
+              eventType: 'CUSTOMER_REJECTED',
+              recipientEmail: 'rejected@example.com',
+              subject: 'Rejected',
+              status: 'Failed',
+              errorMessage: 'SMTP error',
+              createdAt: DateTime.utc(2026, 12, 11),
+            ),
+          ],
+        );
+        expect(snap.totalCustomersCount, 2);
+        expect(snap.pendingRegistrationCount, 1);
+        expect(snap.rejectedCustomersCount, 1);
+        expect(snap.approvedLocationRequests, 1);
+        expect(snap.failedEmailLogsCount, 1);
+      },
+    );
   });
 
   group('Status Pill UI Specification', () {
