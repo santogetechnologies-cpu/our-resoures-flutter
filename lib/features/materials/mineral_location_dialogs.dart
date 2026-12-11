@@ -1355,18 +1355,6 @@ class _MineralLocationPopupDialogState
                               ),
                               const Divider(height: 18),
                               _infoRow('اسم المعدن', widget.mineralDisplayName),
-                              _infoRow(
-                                'اسم الموقع',
-                                widget.locationName.isNotEmpty
-                                    ? widget.locationName
-                                    : 'غير متوفر',
-                              ),
-                              _infoRow(
-                                'المنطقة الإدارية',
-                                widget.region.isNotEmpty
-                                    ? widget.region
-                                    : 'غير متوفر',
-                              ),
                             ],
                           ),
                         ),
