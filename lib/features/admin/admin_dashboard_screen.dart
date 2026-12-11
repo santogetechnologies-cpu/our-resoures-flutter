@@ -812,7 +812,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 _sidebarNavItem(
                   index: 2,
                   icon: Icons.history_rounded,
-                  label: 'Coordinate Audit Log',
+                  label: 'Access & Approval Audit Log',
+                  badgeCount: _snapshot?.locationLogs.length,
                 ),
                 _sidebarNavItem(
                   index: 3,
@@ -1043,7 +1044,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 1:
         return 'Email Notification Status';
       case 2:
-        return 'Coordinate Access & Approval Audit Log';
+        return 'Access & Approval Audit Log';
       case 3:
         return 'Protected Minerals (11)';
       default:
@@ -1266,10 +1267,31 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _buildSummaryCards(AdminDashboardSnapshot snapshot) {
     final isEmailsView = _selectedSection == 1;
+    final isAuditLogView = _selectedSection == 2;
     final locTotal = snapshot.locationRequests.length;
     final locPending = snapshot.pendingLocationRequests;
     final locApproved = snapshot.approvedLocationRequests;
     final locRejectedOrRevoked = snapshot.rejectedLocationRequests;
+
+    final auditLogs = snapshot.locationLogs;
+    final auditApprovalsAndPasskeys = auditLogs
+        .where((e) =>
+            e.action == 'APPROVED' || e.action == 'PASSKEY_GENERATED')
+        .length;
+    final auditVerifiedAndViews = auditLogs
+        .where((e) =>
+            e.action == 'PASSKEY_VERIFIED' ||
+            e.action == 'COORDINATES_ACCESSED')
+        .length;
+    final auditDeniedOrRevoked = auditLogs
+        .where((e) =>
+            e.action == 'REJECTED' ||
+            e.action == 'REVOKED' ||
+            e.action == 'PASSKEY_INVALID' ||
+            e.action == 'PASSKEY_EXPIRED' ||
+            e.action == 'RATE_LIMITED' ||
+            e.action == 'ACCESS_DENIED')
+        .length;
 
     final cards = isEmailsView
         ? [
@@ -1310,7 +1332,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               bgColor: const Color(0xFFFEF2F2),
             ),
           ]
-        : [
+        : isAuditLogView
+            ? [
+                _StatCardData(
+                  title: 'Total Audit Events',
+                  subtitle: 'Recorded security & access logs',
+                  count: auditLogs.length,
+                  icon: Icons.history_rounded,
+                  color: _AdminColors.bronze,
+                  bgColor: _AdminColors.champagne,
+                ),
+                _StatCardData(
+                  title: 'Approvals & Passkeys',
+                  subtitle: 'Admin grants & issued keys',
+                  count: auditApprovalsAndPasskeys,
+                  icon: Icons.verified_user_outlined,
+                  color: const Color(0xFF15803D),
+                  bgColor: const Color(0xFFDCFCE7),
+                ),
+                _StatCardData(
+                  title: 'Verified & Unlocks',
+                  subtitle: 'Passkey checks & coordinate reads',
+                  count: auditVerifiedAndViews,
+                  icon: Icons.vpn_key_outlined,
+                  color: const Color(0xFF0369A1),
+                  bgColor: const Color(0xFFE0F2FE),
+                ),
+                _StatCardData(
+                  title: 'Denied / Revoked',
+                  subtitle: 'Rejections, blocks & invalid keys',
+                  count: auditDeniedOrRevoked,
+                  icon: Icons.gpp_bad_outlined,
+                  color: const Color(0xFFB91C1C),
+                  bgColor: const Color(0xFFFEF2F2),
+                ),
+              ]
+            : [
             _StatCardData(
               title: 'All Minerals Requests',
               subtitle: 'Total submitted requests',
@@ -2240,8 +2297,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               _buildLocationRequestsMobileList(filtered),
           ],
         ),
-        const SizedBox(height: 20),
-        _buildLocationLogsCard(snapshot.locationLogs),
       ],
     );
   }
@@ -2548,80 +2603,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildLocationLogsCard(List<LocationAccessLogRecord> logs) {
-    return _buildSurfaceCard(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-          child: Row(
-            children: [
-              const Icon(Icons.history_rounded,
-                  size: 19, color: _AdminColors.bronzeDeep),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Coordinate Access & Approval Audit Log',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: _AdminColors.ink,
-                  ),
-                ),
-              ),
-              _buildSectionCountBadge(logs.length, 'event'),
-            ],
-          ),
-        ),
-        const Divider(height: 1, color: _AdminColors.border),
-        if (logs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(20),
-            child: Text(
-              'No location request approvals, rejections, revocations, or coordinate access events recorded yet.',
-              style: TextStyle(fontSize: 13, color: _AdminColors.inkMuted),
-            ),
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: logs.length > 25 ? 25 : logs.length,
-            separatorBuilder: (_, __) =>
-                const Divider(height: 1, color: _AdminColors.border),
-            itemBuilder: (context, index) {
-              final log = logs[index];
-              return ListTile(
-                dense: true,
-                leading: _buildStatusPill(_eventToStatusLabel(log.action)),
-                title: Text(
-                  '${log.mineralKey} — ${log.locationKey} (${log.action})',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                    color: _AdminColors.ink,
-                  ),
-                ),
-                subtitle: Text(
-                  '${log.userName.isNotEmpty ? log.userName : 'User'}${log.userEmail.isNotEmpty ? ' (${log.userEmail})' : ''}${(log.userId ?? '').isNotEmpty ? ' • ID: ${_shortUuid(log.userId!)}' : ''}',
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: _AdminColors.inkMuted,
-                  ),
-                ),
-                trailing: Text(
-                  _formatDateTime(log.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: _AdminColors.inkSubtle,
-                  ),
-                ),
-              );
-            },
-          ),
-      ],
     );
   }
 

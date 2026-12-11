@@ -60,6 +60,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   MapShellController? _mapController;
   List<MaterialLocation> _allLocations = [];
   bool _isLoading = false;
+  bool _openingLocationGate = false;
   final Map<String, MaterialLocation> _annotationMaterialMap = {};
 
   final Map<String, MaterialInfoData> _mineralsData = {
@@ -565,30 +566,51 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     }
   }
 
-  void _onMarkerTapped(MaterialLocation loc, MaterialInfoData? fallbackInfo) {
+  Future<void> _onMarkerTapped(
+    MaterialLocation loc,
+    MaterialInfoData? fallbackInfo,
+  ) async {
     final info = _mineralsData[loc.nameEn] ?? fallbackInfo;
     if (_isRestricted11Mineral(loc)) {
-      final resolvedKey = loc.locationKey.isNotEmpty
-          ? loc.locationKey
-          : '${loc.nameEn}|${loc.region}|${loc.locationName}|0';
-      MineralLocationPopupDialog.show(
-        context,
-        mineralKey: loc.nameEn,
-        mineralDisplayName: _mineralDisplayFull(loc.nameEn),
-        mineralShortDescription: info?.description ?? '',
-        photoAsset: info?.photoAsset,
-        iconAsset: info?.iconAsset ?? AppAssets.mineralIcon(loc.nameEn),
-        locationKey: resolvedKey,
-        locationName: loc.locationName,
-        region: loc.region,
-        onCenterExactLocation: (lat, lng) {
-          _mapController?.flyTo(
-            latitude: lat,
-            longitude: lng,
-            zoom: 10.5,
+      if (_openingLocationGate) return;
+      _openingLocationGate = true;
+      try {
+        final gate =
+            await MineralAccessService.instance.getMineralAccessGate(loc.nameEn);
+        if (!mounted) return;
+        if (!gate.authorized) {
+          final unlocked = await MineralAccessGateDialog.show(
+            context,
+            mineralKey: loc.nameEn,
+            mineralDisplayName: _mineralDisplayFull(loc.nameEn),
+            initialGate: gate,
           );
-        },
-      );
+          if (!unlocked || !mounted) return;
+        }
+        final resolvedKey = loc.locationKey.isNotEmpty
+            ? loc.locationKey
+            : '${loc.nameEn}|${loc.region}|${loc.locationName}|0';
+        await MineralLocationPopupDialog.show(
+          context,
+          mineralKey: loc.nameEn,
+          mineralDisplayName: _mineralDisplayFull(loc.nameEn),
+          mineralShortDescription: info?.description ?? '',
+          photoAsset: info?.photoAsset,
+          iconAsset: info?.iconAsset ?? AppAssets.mineralIcon(loc.nameEn),
+          locationKey: resolvedKey,
+          locationName: loc.locationName,
+          region: loc.region,
+          onCenterExactLocation: (lat, lng) {
+            _mapController?.flyTo(
+              latitude: lat,
+              longitude: lng,
+              zoom: 10.5,
+            );
+          },
+        );
+      } finally {
+        _openingLocationGate = false;
+      }
       return;
     }
 
@@ -611,22 +633,6 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
     final isStrategic11 =
         MineralAccessService.defaultRestrictedMinerals.contains(metalEn) ||
             MineralAccessService.instance.isRestricted(metalEn);
-
-    if (isStrategic11) {
-      final gate =
-          await MineralAccessService.instance.getMineralAccessGate(metalEn);
-      if (!mounted) return;
-      if (!gate.authorized) {
-        if (!showPopup) return;
-        final unlocked = await MineralAccessGateDialog.show(
-          context,
-          mineralKey: metalEn,
-          mineralDisplayName: _mineralDisplayFull(metalEn),
-          initialGate: gate,
-        );
-        if (!unlocked || !mounted) return;
-      }
-    }
 
     // Filter locations for this metal
     final filtered = _allLocations
@@ -704,11 +710,11 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
       }
     }
 
-    // Open mineral specimen overview after passkey/admin verification (for 11 restricted minerals)
-    // or directly (for unrestricted minerals).
+    // Open mineral specimen overview directly. For the 11 restricted minerals,
+    // tapping any location marker on the map triggers the passkey screen.
     if (showPopup && info != null) {
       final desc = isStrategic11
-          ? '${info.description}\n\nتم التحقق من صلاحية الوصول وكلمة المرور بنجاح. اضغط على أي علامة موقع على الخريطة لعرض الإحداثيات الدقيقة.'
+          ? '${info.description}\n\nتنبيه: لعرض الإحداثيات الدقيقة (خط العرض والطول) لأي موقع، اضغط على علامة الموقع على الخريطة وأدخل كلمة المرور المعتمدة.'
           : info.description;
       AppPopupDialog.show(
         context,
