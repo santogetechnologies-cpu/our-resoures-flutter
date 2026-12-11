@@ -203,7 +203,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
       return;
     }
 
-    // Re-check backend gate with newly issued session token
     final freshGate = await _service.getMineralAccessGate(widget.mineralKey);
     if (!mounted) return;
 
@@ -309,7 +308,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
                   decoration: const BoxDecoration(
@@ -368,8 +366,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                     ],
                   ),
                 ),
-
-                // Mode Switcher Tabs: Enter Passkey vs Request Access
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
                   child: Row(
@@ -394,8 +390,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                     ],
                   ),
                 ),
-
-                // Body
                 Flexible(
                   child: ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: maxBodyHeight),
@@ -439,39 +433,42 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
     required String label,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.solidBrown : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? AppColors.solidBrown : const Color(0xFFDDCBB1),
-          ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 17,
-              color: selected ? Colors.white : AppColors.solidBrown,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 12),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.solidBrown : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? AppColors.solidBrown : const Color(0xFFDDCBB1),
             ),
-            const SizedBox(width: 7),
-            Flexible(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: selected ? Colors.white : AppColors.darkBrown,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: selected ? Colors.white : AppColors.solidBrown,
+              ),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: selected ? Colors.white : AppColors.darkBrown,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -740,59 +737,12 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                     icon: const Icon(Icons.key_rounded, size: 17),
                     label: const Text('Already Received Passkey?'),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ChoiceChip(
-                      label: const Center(child: Text('Create Account')),
-                      selected: _isSignUp,
-                      onSelected: (_) => setState(() {
-                        _isSignUp = true;
-                        _feedback = null;
-                      }),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (_isSignUp) ...[
-                TextFormField(
-                  controller: _nameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Full Name',
-                    prefixIcon: const Icon(Icons.person_outline, size: 18),
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  validator: (v) {
-                    if (!_isSignUp) return null;
-                    if ((v ?? '').trim().length < 2) {
-                      return 'Full name is required (min 2 characters).';
-                    }
-                    return null;
-                  },
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).pop(false),
                   child: const Text('Close'),
-                  validator: (v) {
-                    if (!_isSignUp) return null;
-                    final raw = (v ?? '').trim();
-                    if (raw.isEmpty) {
-                      return 'Mobile number is required.';
-                    }
-                    final digitsOnly = raw.replaceAll(RegExp(r'\D'), '');
-                    if (!RegExp(r'^\+?[0-9\s\-()]{8,20}$').hasMatch(raw) ||
-                        digitsOnly.length < 8 ||
-                        digitsOnly.length > 15) {
-                      return 'Enter a valid mobile number (8–15 digits).';
-                    }
-                    return null;
-                  },
                 ),
-                const SizedBox(height: 10),
               ],
             ),
           ],
@@ -842,16 +792,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                 isDense: true,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscurePassword = !_obscurePassword),
-                  ),
                 ),
               ),
               validator: (v) {
@@ -910,7 +850,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
               },
             ),
             const SizedBox(height: 12),
-            // Restricted Mineral Selector
             Container(
               decoration: BoxDecoration(
                 color: const Color(0xFFFAF6EE),
@@ -1068,15 +1007,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                   color: const Color(0xFFFEF2F2),
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0xFFFECACA)),
-                  child: Text(
-                    _feedback!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: _isError
-                          ? const Color(0xFF991B1B)
-                          : const Color(0xFF166534),
-                    ),
-                  ),
                 ),
                 child: Text(
                   _requestError!,
@@ -1085,16 +1015,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                     color: Color(0xFFB91C1C),
                   ),
                 ),
-                child: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : Text(_isSignUp ? 'Create Account' : 'Sign In'),
               ),
             ],
             const SizedBox(height: 14),
@@ -1330,7 +1250,6 @@ class _MineralLocationPopupDialogState
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Header
                 Container(
                   padding: const EdgeInsets.fromLTRB(20, 16, 14, 16),
                   decoration: const BoxDecoration(
@@ -1399,8 +1318,6 @@ class _MineralLocationPopupDialogState
                     ],
                   ),
                 ),
-
-                // Content
                 Flexible(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(18),
