@@ -1054,7 +1054,7 @@ Deno.serve(async (req: Request) => {
       "Customer";
     const nowIso = new Date().toISOString();
 
-    const { error: delErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId);
+    const { error: delErr } = await supabaseAdmin.auth.admin.deleteUser(targetUserId, false);
     if (delErr) {
       return jsonResponse(
         { success: false, message: `Failed to delete user: ${delErr.message}` },
