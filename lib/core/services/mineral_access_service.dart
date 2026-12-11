@@ -891,6 +891,7 @@ class MineralAccessService {
     final cleanName = fullName.trim();
     final cleanPhone = phoneNumber.trim();
     final cleanEmail = email.trim().toLowerCase();
+    final cleanNotes = (notes ?? '').trim();
 
     if (cleanName.length < 2) {
       return const LocationAccessSubmitResult(
@@ -916,6 +917,14 @@ class MineralAccessService {
         message: 'Please enter a valid email address.',
       );
     }
+    if (cleanNotes.isEmpty) {
+      return const LocationAccessSubmitResult(
+        success: false,
+        code: 'NOTES_REQUIRED',
+        status: 'Error',
+        message: 'Purpose / request note is required.',
+      );
+    }
 
     final cleanKeys = (mineralKeys == null || mineralKeys.isEmpty)
         ? restrictedMineralOptions.map((e) => e.mineralKey).toList()
@@ -934,7 +943,7 @@ class MineralAccessService {
         'mineral_keys': cleanKeys,
         if (primaryLocationKey != null && primaryLocationKey.trim().isNotEmpty)
           'primary_location_key': primaryLocationKey.trim(),
-        if (notes != null && notes.trim().isNotEmpty) 'notes': notes.trim(),
+        'notes': cleanNotes,
       });
       return LocationAccessSubmitResult(
         success: data['success'] == true,
@@ -956,8 +965,7 @@ class MineralAccessService {
             if (primaryLocationKey != null &&
                 primaryLocationKey.trim().isNotEmpty)
               'p_primary_location_key': primaryLocationKey.trim(),
-            if (notes != null && notes.trim().isNotEmpty)
-              'p_notes': notes.trim(),
+            'p_notes': cleanNotes,
           },
         );
         final data = Map<String, dynamic>.from(response as Map);

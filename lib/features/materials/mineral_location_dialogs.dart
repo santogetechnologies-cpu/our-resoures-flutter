@@ -988,7 +988,7 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
               controller: _notesCtrl,
               maxLines: 2,
               decoration: InputDecoration(
-                labelText: 'Purpose / Note (Optional)',
+                labelText: 'Purpose / Note *',
                 hintText: 'Project or research reference',
                 prefixIcon: const Icon(Icons.notes_outlined, size: 18),
                 filled: true,
@@ -998,6 +998,12 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
+              validator: (v) {
+                if ((v ?? '').trim().isEmpty) {
+                  return 'Purpose / request note is required.';
+                }
+                return null;
+              },
             ),
             if (_requestError != null) ...[
               const SizedBox(height: 10),
