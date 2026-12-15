@@ -620,7 +620,7 @@ window.initMapboxGlobeWeb = function (viewId, containerEl, initialLng, initialLa
     Object.assign(targetContainer.style, {
       width: '100%', height: '100%',
       position: 'absolute', top: '0', left: '0', right: '0', bottom: '0',
-      overflow: 'hidden', backgroundColor: '#0b0b19'
+      overflow: 'hidden', touchAction: 'none', backgroundColor: '#0b0b19'
     });
 
     // Destroy existing instance & clear any previous markers or queued batches
@@ -813,6 +813,18 @@ function _getPointerY(e) {
 }
 
 window.flutterModalOpen = window.flutterModalOpen || false;
+window.flutterSidebarWidth = undefined;
+let _mapGestureActive = false;
+
+window.setSidebarWidthWeb = function (widthPx) {
+  const parsed = Number(widthPx);
+  window.flutterSidebarWidth = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  if (window.flutterSidebarWidth === 0 && !isModalActive()) {
+    _sidebarTouchStartY = null;
+    _mapGestureActive = false;
+    setAllGlobeInteractions(true);
+  }
+};
 
 function isModalActive() {
   if (window.flutterModalOpen) return true;
@@ -832,7 +844,12 @@ function isPointerOverSidebar(e) {
     }
   }
   const w = window.innerWidth;
-  const sidebarWidth = w < 600 ? Math.max(240, Math.min(w * 0.52, 350)) : 380;
+  const sidebarWidth = typeof window.flutterSidebarWidth === 'number'
+    ? window.flutterSidebarWidth
+    : (w < 600 ? Math.max(240, Math.min(w * 0.52, 350)) : 350);
+  if (sidebarWidth <= 0) {
+    return false;
+  }
   const x = _getPointerX(e);
   return x !== undefined && x >= (w - sidebarWidth);
 }
@@ -860,15 +877,40 @@ function setAllGlobeInteractions(enabled) {
   });
 }
 
+const onPointerDownGlobal = (e) => {
+  if (isModalActive()) {
+    _mapGestureActive = false;
+    setAllGlobeInteractions(false);
+    return;
+  }
+  const overSidebar = isPointerOverSidebar(e);
+  _mapGestureActive = !overSidebar;
+  setAllGlobeInteractions(!overSidebar);
+};
+
+const onPointerEndGlobal = () => {
+  _mapGestureActive = false;
+};
+
 const onPointerCheckGlobal = (e) => {
   if (isModalActive()) {
+    _mapGestureActive = false;
     setAllGlobeInteractions(false);
+    return;
+  }
+  if (_mapGestureActive) {
+    setAllGlobeInteractions(true);
     return;
   }
   const overSidebar = isPointerOverSidebar(e);
   setAllGlobeInteractions(!overSidebar);
 };
 
+window.addEventListener('pointerdown', onPointerDownGlobal, { capture: true, passive: true });
+window.addEventListener('mousedown', onPointerDownGlobal, { capture: true, passive: true });
+window.addEventListener('pointerup', onPointerEndGlobal, { capture: true, passive: true });
+window.addEventListener('pointercancel', onPointerEndGlobal, { capture: true, passive: true });
+window.addEventListener('mouseup', onPointerEndGlobal, { capture: true, passive: true });
 window.addEventListener('mousemove', onPointerCheckGlobal, { capture: true, passive: true });
 window.addEventListener('pointermove', onPointerCheckGlobal, { capture: true, passive: true });
 
@@ -901,14 +943,17 @@ window.addEventListener('wheel', (e) => {
 window.addEventListener('touchstart', (e) => {
   if (isModalActive()) {
     _sidebarTouchStartY = null;
+    _mapGestureActive = false;
     setAllGlobeInteractions(false);
     return;
   }
   if (isPointerOverSidebar(e)) {
     _sidebarTouchStartY = _getPointerY(e);
+    _mapGestureActive = false;
     setAllGlobeInteractions(false);
   } else {
     _sidebarTouchStartY = null;
+    _mapGestureActive = true;
     setAllGlobeInteractions(true);
   }
 }, { capture: true, passive: true });
@@ -916,6 +961,11 @@ window.addEventListener('touchstart', (e) => {
 window.addEventListener('touchmove', (e) => {
   if (isModalActive()) {
     _sidebarTouchStartY = null;
+    _mapGestureActive = false;
+    return;
+  }
+  if (_mapGestureActive) {
+    setAllGlobeInteractions(true);
     return;
   }
   if (_sidebarTouchStartY !== null && isPointerOverSidebar(e)) {
@@ -932,6 +982,12 @@ window.addEventListener('touchmove', (e) => {
 
 window.addEventListener('touchend', () => {
   _sidebarTouchStartY = null;
+  _mapGestureActive = false;
+}, { passive: true });
+
+window.addEventListener('touchcancel', () => {
+  _sidebarTouchStartY = null;
+  _mapGestureActive = false;
 }, { passive: true });
 
 // Global Click Guard: swallow any lingering click events on map canvas during or immediately after modal dialog

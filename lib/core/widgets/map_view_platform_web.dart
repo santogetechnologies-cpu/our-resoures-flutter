@@ -156,6 +156,12 @@ void setModalOpenWeb(bool isOpen) {
   }
 }
 
+void setSidebarWidthWeb(double width) {
+  if (js.context.hasProperty('setSidebarWidthWeb')) {
+    js.context.callMethod('setSidebarWidthWeb', [width]);
+  }
+}
+
 void registerSidebarScrollCallback(void Function(double deltaY)? callback) {
   if (callback == null) {
     js.context['flutterSidebarScroll'] = null;
@@ -192,6 +198,7 @@ Widget buildPlatformMapWidget({
       ..style.right = '0'
       ..style.bottom = '0'
       ..style.overflow = 'hidden'
+      ..style.touchAction = 'none'
       ..style.backgroundColor = '#0b0b19';
     div.onFocus.listen((_) {
       try {

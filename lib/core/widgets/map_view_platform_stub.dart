@@ -34,6 +34,8 @@ void registerReservePolygonCallback(void Function(String reserveId)? callback) {
 
 void setModalOpenWeb(bool isOpen) {}
 
+void setSidebarWidthWeb(double width) {}
+
 void registerSidebarScrollCallback(void Function(double deltaY)? callback) {}
 
 

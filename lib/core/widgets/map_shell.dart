@@ -259,6 +259,7 @@ class _MapShellState extends State<MapShell> {
   late final String _viewId;
   late final ScrollController _sidebarScrollController;
   bool _isMobileSidebarOpen = true;
+  double? _lastReportedSidebarWidth;
 
   @override
   void initState() {
@@ -269,6 +270,10 @@ class _MapShellState extends State<MapShell> {
     _sidebarScrollController = ScrollController();
     registerSidebarScrollCallback((deltaY) {
       if (mounted && _sidebarScrollController.hasClients) {
+        final isMobile = MediaQuery.sizeOf(context).width < 600;
+        if (isMobile && !_isMobileSidebarOpen) {
+          return;
+        }
         // Do not scroll background sidebar if a modal dialog or popup is currently active
         final route = ModalRoute.of(context);
         if (route != null && !route.isCurrent) {
@@ -281,8 +286,15 @@ class _MapShellState extends State<MapShell> {
     });
   }
 
+  void _syncWebSidebarWidth(double width) {
+    if (_lastReportedSidebarWidth == width) return;
+    _lastReportedSidebarWidth = width;
+    setSidebarWidthWeb(width);
+  }
+
   @override
   void dispose() {
+    setSidebarWidthWeb(0.0);
     _controller?.clearWebMarkers();
     registerSidebarScrollCallback(null);
     _sidebarScrollController.dispose();
@@ -313,6 +325,13 @@ class _MapShellState extends State<MapShell> {
                 ? (constraints.maxWidth * 0.52)
                     .clamp(240.0, widget.sidebarWidth)
                 : widget.sidebarWidth;
+            final double activeSidebarWidth =
+                showSidebar ? effectiveSidebarWidth : 0.0;
+            if (_lastReportedSidebarWidth != activeSidebarWidth) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _syncWebSidebarWidth(activeSidebarWidth);
+              });
+            }
             final topInset =
                 (isMobile ? MediaQuery.paddingOf(context).top : 0.0) + 16.0;
 
@@ -344,11 +363,13 @@ class _MapShellState extends State<MapShell> {
                 ),
 
                 // Map Scale Bar
-                MapScaleBar(
-                  zoom: _currentZoom,
-                  latitude: _currentLat,
-                  alignment: Alignment.topLeft,
-                  padding: EdgeInsets.only(left: 16, top: topInset),
+                IgnorePointer(
+                  child: MapScaleBar(
+                    zoom: _currentZoom,
+                    latitude: _currentLat,
+                    alignment: Alignment.topLeft,
+                    padding: EdgeInsets.only(left: 16, top: topInset),
+                  ),
                 ),
 
                 // Floating Action Buttons (Menu on closed mobile + Home + Reset Zoom)
@@ -441,69 +462,86 @@ class _MapShellState extends State<MapShell> {
                             if (isMobile)
                               Padding(
                                 padding:
-                                    const EdgeInsets.fromLTRB(12, 8, 12, 2),
-                                child: Align(
-                                  alignment: AlignmentDirectional.centerStart,
-                                  child: Tooltip(
-                                    message: 'إغلاق القائمة',
-                                    child: Material(
-                                      color: AppColors.primaryBrown,
-                                      borderRadius: BorderRadius.circular(10),
-                                      elevation: 2,
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () => setState(
-                                            () => _isMobileSidebarOpen = false),
-                                        child: const Padding(
-                                          padding: EdgeInsets.symmetric(
-                                              horizontal: 10, vertical: 6),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(
-                                                Icons.close_rounded,
-                                                color: Colors.white,
-                                                size: 18,
-                                              ),
-                                              SizedBox(width: 4),
-                                              Text(
-                                                'إغلاق',
-                                                style: TextStyle(
-                                                  fontFamily: 'NotoKufi',
-                                                  fontSize: 12,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: Colors.white,
-                                                ),
-                                              ),
-                                            ],
+                                    const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Align(
+                                        alignment:
+                                            AlignmentDirectional.centerStart,
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            widget.title,
+                                            textAlign: TextAlign.start,
+                                            style: const TextStyle(
+                                              fontFamily: 'NotoKufi',
+                                              fontSize: 21,
+                                              fontWeight: FontWeight.w700,
+                                              color: AppColors.textBlack,
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                    const SizedBox(width: 8),
+                                    Tooltip(
+                                      message: 'إغلاق القائمة',
+                                      child: Material(
+                                        color: AppColors.primaryBrown,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          side: BorderSide(
+                                            color: Colors.white
+                                                .withValues(alpha: 0.7),
+                                            width: 1.2,
+                                          ),
+                                        ),
+                                        elevation: 2,
+                                        child: InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                          onTap: () => setState(() =>
+                                              _isMobileSidebarOpen = false),
+                                          child: const SizedBox(
+                                            width: 34,
+                                            height: 34,
+                                            child: Icon(
+                                              Icons.close_rounded,
+                                              color: Colors.white,
+                                              size: 19,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               )
-                            else
+                            else ...[
                               const SizedBox(height: 30),
-                            // Title
-                            Padding(
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  widget.title,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontFamily: 'NotoKufi',
-                                    fontSize: 30,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textBlack,
+                              // Title
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 16),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    widget.title,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      fontFamily: 'NotoKufi',
+                                      fontSize: 30,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.textBlack,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(height: 16),
+                              const SizedBox(height: 16),
+                            ],
 
                             // Sidebar scrollable content (unified scroll view for all buttons)
                             Expanded(
