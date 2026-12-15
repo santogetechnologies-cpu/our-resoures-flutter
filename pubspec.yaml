@@ -46,20 +46,6 @@ flutter:
     - assets/maps/earthquake/
     - assets/maps/reserves/
     - SGS/
-    - assets/books/educational/
-    - assets/books/specialized/
-    - assets/books/general_books/
-    - assets/books/zamzam/
-    - assets/books/geology/
-    - assets/books/geology/mining/
-    - assets/books/water/
-    - assets/books/energy/
-    - assets/books/hazards/
-    - assets/books/geospatial/
-    - assets/books/reserves/
-    - assets/books/tourism/
-    - assets/books/tourism/markets/
-    - assets/books/tourism/villages/
 
   fonts:
     - family: NotoKufi

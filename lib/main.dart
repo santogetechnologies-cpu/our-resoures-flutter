@@ -35,16 +35,16 @@ void main() async {
     } catch (_) {}
   }
 
-  // Lock to landscape orientation matching original Android app
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
-  ]);
-
-  // Hide system bars for immersive sticky fullscreen
-  await SystemChrome.setEnabledSystemUIMode(
-    SystemUiMode.immersiveSticky,
-  );
+  // Use portrait mobile view on handheld Android/iOS devices
+  if (!kIsWeb) {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]);
+    await SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.edgeToEdge,
+    );
+  }
 
   runApp(const OurResourcesApp());
 }

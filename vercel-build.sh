@@ -23,6 +23,11 @@ flutter pub get
 echo "Compiling Flutter Web release..."
 flutter build web --release --base-href "/"
 
+echo "Copying remote PDF books into build/web/assets/assets/books..."
+mkdir -p build/web/assets/assets
+rm -rf build/web/assets/assets/books
+cp -r assets/books build/web/assets/assets/books
+
 echo "Creating static SPA entry for /admin route..."
 mkdir -p build/web/admin
 cp build/web/index.html build/web/admin/index.html

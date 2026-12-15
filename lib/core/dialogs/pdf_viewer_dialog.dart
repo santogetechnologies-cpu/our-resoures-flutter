@@ -52,6 +52,7 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
   late PdfViewerController _pdfViewerController;
   late PdfPageLayoutMode _layoutMode;
   Uint8List? _pdfBytes;
+  String? _remotePdfUrl;
   int _pageCount = 0;
   int _currentPage = 1;
   bool _isLoading = true;
@@ -69,6 +70,8 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _pdfBytes = null;
+      _remotePdfUrl = null;
     });
 
     try {
@@ -80,11 +83,22 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
           _isLoading = false;
         });
       }
-    } catch (e) {
+    } catch (_) {
+      // Fallback to remote HTTPS asset URL when PDFs are excluded from the bundle.
+      final normalized = widget.assetPath.startsWith('/')
+          ? widget.assetPath.substring(1)
+          : widget.assetPath;
+      final isLocalWeb = kIsWeb &&
+          (Uri.base.host == 'localhost' || Uri.base.host == '127.0.0.1');
+      final remoteUrl = normalized.startsWith('http')
+          ? normalized
+          : (kIsWeb && !isLocalWeb
+              ? 'assets/$normalized'
+              : 'https://webapp.alamrigeo.com/assets/$normalized');
       if (mounted) {
         setState(() {
+          _remotePdfUrl = remoteUrl;
           _isLoading = false;
-          _errorMessage = 'تعذر تحميل ملف الكتاب: $e';
         });
       }
     }
@@ -389,8 +403,50 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
       );
     }
 
-    if (_pdfBytes == null) {
+    if (_pdfBytes == null && _remotePdfUrl == null) {
       return const SizedBox.shrink();
+    }
+
+    void onDocLoaded(PdfDocumentLoadedDetails details) {
+      if (mounted) {
+        setState(() {
+          _pageCount = details.document.pages.count;
+        });
+      }
+    }
+
+    void onPageChange(PdfPageChangedDetails details) {
+      if (mounted) {
+        setState(() {
+          _currentPage = details.newPageNumber;
+        });
+      }
+    }
+
+    void onDocFailed(PdfDocumentLoadFailedDetails details) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'تعذر فتح ملف الكتاب: ${details.description}';
+        });
+      }
+    }
+
+    if (_remotePdfUrl != null) {
+      return SfPdfViewer.network(
+        _remotePdfUrl!,
+        controller: _pdfViewerController,
+        pageLayoutMode: _layoutMode,
+        scrollDirection: PdfScrollDirection.vertical,
+        canShowScrollHead: true,
+        canShowScrollStatus: true,
+        enableDoubleTapZooming: true,
+        enableTextSelection: false,
+        interactionMode: PdfInteractionMode.pan,
+        pageSpacing: 8.0,
+        onDocumentLoaded: onDocLoaded,
+        onPageChanged: onPageChange,
+        onDocumentLoadFailed: onDocFailed,
+      );
     }
 
     return SfPdfViewer.memory(
@@ -404,27 +460,9 @@ class _PdfViewerDialogState extends State<PdfViewerDialog> {
       enableTextSelection: false,
       interactionMode: PdfInteractionMode.pan,
       pageSpacing: 8.0,
-      onDocumentLoaded: (PdfDocumentLoadedDetails details) {
-        if (mounted) {
-          setState(() {
-            _pageCount = details.document.pages.count;
-          });
-        }
-      },
-      onPageChanged: (PdfPageChangedDetails details) {
-        if (mounted) {
-          setState(() {
-            _currentPage = details.newPageNumber;
-          });
-        }
-      },
-      onDocumentLoadFailed: (PdfDocumentLoadFailedDetails details) {
-        if (mounted) {
-          setState(() {
-            _errorMessage = 'تعذر فتح ملف الكتاب: ${details.description}';
-          });
-        }
-      },
+      onDocumentLoaded: onDocLoaded,
+      onPageChanged: onPageChange,
+      onDocumentLoadFailed: onDocFailed,
     );
   }
 }
