@@ -138,16 +138,16 @@ export function buildMineralRequestAdminEmail(input: {
 }): { subject: string; html: string } {
   const reviewUrl = `${ADMIN_URL}?section=requests&requestId=${encodeURIComponent(input.requestId)}`;
   return {
-    subject: "New 11 Minerals Access Request",
+    subject: `New Mineral Access Request: ${input.mineralsSummary}`,
     html: wrapEmailLayout({
-      preheader: `${input.customerName} (${input.customerEmail}) submitted an 11 Minerals access request.`,
+      preheader: `${input.customerName} (${input.customerEmail}) submitted a mineral access request for ${input.mineralsSummary}.`,
       badgeText: "Pending Admin Review",
       badgeColor: "#C2410C",
       badgeBg: "#FFF7ED",
       badgeBorder: "#FDBA74",
-      title: "New 11 Minerals Access Request",
+      title: input.mineralsSummary,
       subtitle:
-        "A visitor submitted an access request for protected 11 Minerals geographical coordinates. Review their details in the Admin Dashboard to approve and issue a passkey, or reject.",
+        `A visitor submitted an access request for protected ${input.mineralsSummary} geographical coordinates. Review their details in the Admin Dashboard to approve and issue a passkey, or reject.`,
       bodyHtml:
         detailsTable([
           { label: "Request ID", value: input.requestId },
@@ -155,7 +155,7 @@ export function buildMineralRequestAdminEmail(input: {
           { label: "Phone Number", value: input.phoneNumber || "Not provided" },
           { label: "Email Address", value: input.customerEmail },
           { label: "Request Date & Time", value: input.requestedAt },
-          { label: "Request Type", value: "11 Minerals Access" },
+          { label: "Request Type", value: "Mineral Coordinate Access" },
           { label: "Requested Mineral(s)", value: input.mineralsSummary },
           { label: "Location(s)", value: input.locationsSummary },
           ...(input.notes && input.notes.trim()
@@ -183,19 +183,19 @@ export function buildMineralApprovedPasskeyEmail(input: {
     : "";
 
   return {
-    subject: "Your 11 Minerals Access Has Been Approved",
+    subject: `Your ${input.mineralsSummary} Access Has Been Approved`,
     html: wrapEmailLayout({
       preheader:
-        "Your 11 Minerals access request has been approved. Enter the secure passkey inside the Minerals portal to unlock coordinates.",
+        `Your access request for ${input.mineralsSummary} has been approved. Enter the secure passkey inside the Minerals portal to unlock coordinates.`,
       badgeText: "Access Approved — Passkey Issued",
       badgeColor: "#15803D",
       badgeBg: "#ECFDF5",
       badgeBorder: "#A7F3D0",
-      title: "Your 11 Minerals Access Is Approved",
-      subtitle: `Hello ${input.customerName}, your request (${input.requestId}) for protected 11 Minerals coordinates has been approved.`,
+      title: input.mineralsSummary,
+      subtitle: `Hello ${input.customerName}, your request (${input.requestId}) for protected ${input.mineralsSummary} coordinates has been approved.`,
       bodyHtml: `
         <p style="margin:0 0 14px 0;">
-          No account or password is required. Simply enter your unique passkey below inside the 11 Minerals section to unlock authorized mineral map markers and exact Latitude &amp; Longitude coordinates.
+          No account or password is required. Simply enter your unique passkey below inside the Minerals section to unlock authorized mineral map markers and exact Latitude &amp; Longitude coordinates.
         </p>
 
         <!-- Secure Passkey Box -->
@@ -221,11 +221,11 @@ export function buildMineralApprovedPasskeyEmail(input: {
 
         <div style="margin-top:18px; padding:14px 16px; background-color:#FFFFFF; border:1px solid #E5DBCA; border-radius:10px;">
           <div style="font-weight:700; font-size:13.5px; color:#2D241C; margin-bottom:6px;">
-            How to Access the 11 Minerals Map:
+            How to Access Your Approved Mineral Locations:
           </div>
           <ol style="margin:0; padding-left:18px; font-size:13px; color:#4B3D30; line-height:1.6;">
             <li>Open the platform at <a href="${PLATFORM_URL}" style="color:#7F4D2C;">${PLATFORM_URL}</a> and navigate to <strong>المعادن والثروات التعدينية</strong> (Minerals).</li>
-            <li>Select an approved mineral to open <strong>11 Minerals — Secure Access</strong>.</li>
+            <li>Select <strong>${esc(input.mineralsSummary)}</strong> and click a map location marker to open the secure passkey prompt.</li>
             <li>Enter the access passkey above and click <strong>Verify &amp; Continue</strong>.</li>
             <li>Authorized mineral locations and exact Latitude &amp; Longitude coordinates will unlock until passkey expiry.</li>
           </ol>
@@ -251,22 +251,20 @@ export function buildMineralRejectedOrRevokedEmail(input: {
   return {
     subject: isRevoked
       ? `Notice: Your ${input.mineralsSummary} Access Has Been Revoked`
-      : "11 Minerals Access Request Update",
+      : `Access Request Update: ${input.mineralsSummary}`,
     html: wrapEmailLayout({
       preheader: isRevoked
         ? `Your access passkey for ${input.mineralsSummary} has been revoked.`
-        : `Update on your 11 Minerals access request (${input.action}).`,
+        : `Update on your ${input.mineralsSummary} access request (${input.action}).`,
       badgeText: isRevoked ? "Access Revoked" : "Request Rejected",
       badgeColor: isRevoked ? "#475569" : "#B91C1C",
       badgeBg: isRevoked ? "#F1F5F9" : "#FEF2F2",
       badgeBorder: isRevoked ? "#CBD5E1" : "#FECACA",
-      title: isRevoked
-        ? input.mineralsSummary
-        : "11 Minerals Access Request Update",
+      title: input.mineralsSummary,
       subtitle: `Hello ${input.customerName}, ${
         isRevoked
           ? `your previously granted access passkey for ${input.mineralsSummary} coordinates has been revoked by an administrator.`
-          : "your request for protected 11 Minerals geographical coordinates was not approved."
+          : `your request for protected ${input.mineralsSummary} geographical coordinates was not approved.`
       }`,
       bodyHtml: `
         ${detailsTable([

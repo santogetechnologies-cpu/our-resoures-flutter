@@ -521,7 +521,7 @@ Deno.serve(async (req: Request) => {
     const adminResponse =
       typeof payload.admin_response === "string" && payload.admin_response.trim()
         ? payload.admin_response.trim()
-        : "11 Minerals access approved. Enter the emailed passkey to unlock protected coordinates.";
+        : "Mineral coordinate access approved. Enter the emailed passkey to unlock protected coordinates.";
     const forceReissue = payload.force_reissue === true;
 
     if (rawIds.length === 0) {

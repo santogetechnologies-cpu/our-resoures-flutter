@@ -1897,7 +1897,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _approveLocationRequest(LocationAccessRequestRecord req) async {
     final noteCtrl = TextEditingController(
-      text: '11 Minerals access approved. Use the emailed passkey to unlock protected coordinates.',
+      text:
+          '${_mineralDisplay(req.mineralKey)} access approved. Use the emailed passkey to unlock protected coordinates.',
     );
     int selectedDays = 30;
     bool useCustomExpiry = false;
