@@ -565,6 +565,7 @@ function registerDefaultMarkerImages(map) {
 //   lng, lat, zoom – initial camera
 // ---------------------------------------------------------------------------
 window.initMapboxGlobeWeb = function (viewId, containerEl, initialLng, initialLat, initialZoom, initialStyleJson) {
+  _lastGlobeInteractionsEnabled = null;
   // Immediately clean up any previous instance for this viewId
   if (window.mapboxGlobeInstances && window.mapboxGlobeInstances[viewId]) {
     try { window.mapboxGlobeInstances[viewId].remove(); } catch (_) { }
@@ -649,7 +650,6 @@ window.initMapboxGlobeWeb = function (viewId, containerEl, initialLng, initialLa
 
     setupCanvasA11y(map, targetContainer);
     map.on('load', () => setupCanvasA11y(map, targetContainer));
-    map.on('render', () => setupCanvasA11y(map, targetContainer));
 
     targetContainer.addEventListener('pointerdown', () => {
       if (document.activeElement && (document.activeElement === targetContainer || targetContainer.contains(document.activeElement))) {
@@ -854,10 +854,16 @@ function isPointerOverSidebar(e) {
   return x !== undefined && x >= (w - sidebarWidth);
 }
 
+let _lastGlobeInteractionsEnabled = null;
+
 function setAllGlobeInteractions(enabled) {
   if (window.flutterModalOpen) {
     enabled = false;
   }
+  if (_lastGlobeInteractionsEnabled === enabled) {
+    return;
+  }
+  _lastGlobeInteractionsEnabled = enabled;
   Object.values(window.mapboxGlobeInstances || {}).forEach(map => {
     if (!map) return;
     try {
@@ -1007,6 +1013,7 @@ window.flutterModalOpen = false;
 window._modalClosingUntil = 0;
 window.setModalOpenWeb = function (isOpen) {
   window.flutterModalOpen = !!isOpen;
+  _lastGlobeInteractionsEnabled = null;
   if (isOpen) {
     window._modalClosingUntil = 0;
   } else {
