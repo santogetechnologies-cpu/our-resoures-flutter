@@ -441,133 +441,156 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ---------------------------------------------------------------------------
 
   Widget _buildAdminSignInScreen() {
+    const fieldTextStyle = TextStyle(
+      fontFamily: 'sans-serif',
+      fontSize: 14.5,
+      color: _AdminColors.ink,
+    );
+    const reservedMessageStyle = TextStyle(
+      fontFamily: 'sans-serif',
+      fontSize: 12,
+      height: 1.2,
+    );
+
     return Scaffold(
+      backgroundColor: _AdminColors.canvas,
       body: Container(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
             colors: [
-              Color(0xFFF6F1E8),
-              Color(0xFFEBE1D1),
+              Color(0xFFF8F4ED),
+              Color(0xFFEFE7DA),
             ],
           ),
         ),
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Container(
-              width: 440,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: _AdminColors.surface,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: _AdminColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: _AdminColors.espressoDark.withValues(alpha: 0.12),
-                    blurRadius: 34,
-                    offset: const Offset(0, 16),
-                  ),
-                ],
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    height: 5,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          _AdminColors.bronzeDeep,
-                          _AdminColors.bronze,
-                          _AdminColors.gold,
-                        ],
+        child: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(28, 32, 28, 24),
+                  decoration: BoxDecoration(
+                    color: _AdminColors.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: _AdminColors.border),
+                    boxShadow: [
+                      BoxShadow(
+                        color:
+                            _AdminColors.espressoDark.withValues(alpha: 0.08),
+                        blurRadius: 28,
+                        offset: const Offset(0, 12),
                       ),
-                    ),
+                    ],
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: AutofillGroup(
-                      child: Form(
-                        key: _loginFormKey,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                          Row(
-                            children: [
-                              Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      _AdminColors.bronze,
-                                      _AdminColors.bronzeDeep,
-                                    ],
+                  child: AutofillGroup(
+                    child: Form(
+                      key: _loginFormKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 56,
+                              height: 56,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [
+                                    Color(0xFFDFB87C),
+                                    Color(0xFF9C6937),
+                                  ],
+                                ),
+                                borderRadius: BorderRadius.circular(16),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: _AdminColors.bronze
+                                        .withValues(alpha: 0.24),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
                                   ),
-                                  borderRadius: BorderRadius.circular(15),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: _AdminColors.bronze
-                                          .withValues(alpha: 0.3),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: const Icon(
-                                  Icons.admin_panel_settings_rounded,
-                                  color: Color(0xFFFFE6B8),
-                                  size: 27,
-                                ),
+                                ],
                               ),
-                              const SizedBox(width: 14),
-                              const Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      'AL-AMRI EXECUTIVE',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: 1.4,
-                                        color: _AdminColors.bronze,
-                                      ),
-                                    ),
-                                    SizedBox(height: 2),
-                                    Text(
-                                      'Admin Portal',
-                                      style: TextStyle(
-                                        fontSize: 21,
-                                        fontWeight: FontWeight.bold,
-                                        color: _AdminColors.ink,
-                                      ),
-                                    ),
-                                    Text(
-                                      'Mineral Location Access Control',
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: _AdminColors.inkMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              child: const Icon(
+                                Icons.diamond_outlined,
+                                color: Color(0xFF28170C),
+                                size: 28,
                               ),
-                            ],
+                            ),
                           ),
-                          const SizedBox(height: 26),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Al-Amri Admin',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              color: _AdminColors.ink,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          const Text(
+                            'Sign in to continue to the portal',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 13.5,
+                              color: _AdminColors.inkMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          const Text(
+                            'Email',
+                            style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _AdminColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           TextFormField(
                             controller: _emailController,
+                            style: fieldTextStyle,
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.left,
                             keyboardType: TextInputType.emailAddress,
+                            textInputAction: TextInputAction.next,
                             autofillHints: const [AutofillHints.email],
-                            decoration: const InputDecoration(
-                              labelText: 'Administrator Email',
-                              prefixIcon: Icon(Icons.email_outlined),
+                            onChanged: (_) {
+                              if (_authError != null) {
+                                setState(() => _authError = null);
+                              }
+                            },
+                            decoration: InputDecoration(
+                              hintText: 'Enter Admin Email',
+                              helperText: ' ',
+                              helperStyle: reservedMessageStyle,
+                              errorStyle: reservedMessageStyle.copyWith(
+                                color: const Color(0xFFB91C1C),
+                              ),
+                              errorMaxLines: 1,
+                              isDense: false,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.mail_outline_rounded,
+                                size: 20,
+                              ),
+                              filled: true,
+                              fillColor: _AdminColors.surfaceWarm,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                             ),
                             validator: (v) {
                               final t = (v ?? '').trim();
@@ -578,19 +601,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               return null;
                             },
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Password',
+                            style: TextStyle(
+                              fontFamily: 'sans-serif',
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _AdminColors.ink,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           TextFormField(
                             controller: _passwordController,
+                            style: fieldTextStyle,
+                            textDirection: TextDirection.ltr,
+                            textAlign: TextAlign.left,
                             obscureText: _obscurePassword,
+                            textInputAction: TextInputAction.done,
                             autofillHints: const [AutofillHints.password],
+                            onChanged: (_) {
+                              if (_authError != null) {
+                                setState(() => _authError = null);
+                              }
+                            },
                             onFieldSubmitted: (_) => _handleSignIn(),
                             decoration: InputDecoration(
-                              labelText: 'Password',
-                              prefixIcon: const Icon(Icons.lock_outline),
+                              hintText: 'Enter your password',
+                              helperText: ' ',
+                              helperStyle: reservedMessageStyle,
+                              errorStyle: reservedMessageStyle.copyWith(
+                                color: const Color(0xFFB91C1C),
+                              ),
+                              errorMaxLines: 1,
+                              isDense: false,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              prefixIcon: const Icon(
+                                Icons.lock_outline_rounded,
+                                size: 20,
+                              ),
+                              filled: true,
+                              fillColor: _AdminColors.surfaceWarm,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
                               suffixIcon: IconButton(
-                                icon: Icon(_obscurePassword
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined),
+                                tooltip: _obscurePassword
+                                    ? 'Show password'
+                                    : 'Hide password',
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                  size: 20,
+                                ),
                                 onPressed: () => setState(
                                     () => _obscurePassword = !_obscurePassword),
                               ),
@@ -598,84 +665,79 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             validator: (v) =>
                                 (v ?? '').isEmpty ? 'Password is required' : null,
                           ),
-                          if (_authError != null) ...[
-                            const SizedBox(height: 14),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFFEF2F2),
-                                borderRadius: BorderRadius.circular(12),
-                                border:
-                                    Border.all(color: const Color(0xFFFCA5A5)),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(Icons.error_outline,
-                                      size: 18, color: Color(0xFFB91C1C)),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      _authError!,
-                                      style: const TextStyle(
-                                        color: Color(0xFF991B1B),
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 22),
-                          ElevatedButton(
-                            onPressed: _signingIn ? null : _handleSignIn,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: _AdminColors.bronze,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 16),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                            child: _signingIn
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Sign In to Admin Dashboard',
-                                    style: TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                          ),
-                          const SizedBox(height: 16),
-                          const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.verified_user_outlined,
-                                  size: 14, color: _AdminColors.inkSubtle),
-                              SizedBox(width: 6),
-                              Text(
-                                'Protected by Supabase Auth & RLS',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: _AdminColors.inkSubtle,
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            height: 48,
+                            child: ElevatedButton(
+                              onPressed: _signingIn ? null : _handleSignIn,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _AdminColors.bronze,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
                               ),
-                            ],
+                              child: _signingIn
+                                  ? const SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
+                                      'Sign In',
+                                      style: TextStyle(
+                                        fontFamily: 'sans-serif',
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 44,
+                            child: _authError != null
+                                ? Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFFEF2F2),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: const Color(0xFFFCA5A5)),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.error_outline,
+                                            size: 16,
+                                            color: Color(0xFFB91C1C)),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _authError!,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontFamily: 'sans-serif',
+                                              color: Color(0xFF991B1B),
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
                           ),
                         ],
-                        ),
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
           ),
