@@ -250,20 +250,22 @@ export function buildMineralRejectedOrRevokedEmail(input: {
   const isRevoked = input.action === "Revoked";
   return {
     subject: isRevoked
-      ? "Notice: Your 11 Minerals Access Has Been Revoked"
+      ? `Notice: Your ${input.mineralsSummary} Access Has Been Revoked`
       : "11 Minerals Access Request Update",
     html: wrapEmailLayout({
-      preheader: `Update on your 11 Minerals access request (${input.action}).`,
+      preheader: isRevoked
+        ? `Your access passkey for ${input.mineralsSummary} has been revoked.`
+        : `Update on your 11 Minerals access request (${input.action}).`,
       badgeText: isRevoked ? "Access Revoked" : "Request Rejected",
       badgeColor: isRevoked ? "#475569" : "#B91C1C",
       badgeBg: isRevoked ? "#F1F5F9" : "#FEF2F2",
       badgeBorder: isRevoked ? "#CBD5E1" : "#FECACA",
       title: isRevoked
-        ? "11 Minerals Access Revoked"
+        ? input.mineralsSummary
         : "11 Minerals Access Request Update",
       subtitle: `Hello ${input.customerName}, ${
         isRevoked
-          ? "your previously granted access passkey for protected 11 Minerals coordinates has been revoked by an administrator."
+          ? `your previously granted access passkey for ${input.mineralsSummary} coordinates has been revoked by an administrator.`
           : "your request for protected 11 Minerals geographical coordinates was not approved."
       }`,
       bodyHtml: `
