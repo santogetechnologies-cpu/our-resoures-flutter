@@ -47,6 +47,11 @@ class _StartScreenState extends State<StartScreen>
 
   @override
   Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isMobile = screenWidth < 600;
+    final logoWidth = isMobile ? 56.0 : 140.0;
+    final logoHeight = isMobile ? 46.0 : 95.0;
+
     return Scaffold(
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -62,13 +67,15 @@ class _StartScreenState extends State<StartScreen>
                   Container(color: const Color(0xFFF7F4EF)),
             ),
 
-            // Top Header: Vision 2030 on Left, Title in Center, KSU on Right
+            // Top Header: Alamry logo on Left, Title in Center, D Logo on Right
             SafeArea(
               child: Align(
                 alignment: Alignment.topCenter,
                 child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: isMobile ? 12 : 24,
+                    vertical: isMobile ? 10 : 12,
+                  ),
                   child: Directionality(
                     textDirection: TextDirection.ltr,
                     child: Row(
@@ -78,48 +85,77 @@ class _StartScreenState extends State<StartScreen>
                         // Alamry logo on Left
                         Image.asset(
                           AppAssets.alamryLogo,
-                          width: 140,
-                          height: 95,
+                          width: logoWidth,
+                          height: logoHeight,
                           fit: BoxFit.contain,
-                          errorBuilder: (c, e, s) => const SizedBox(width: 140),
+                          errorBuilder: (c, e, s) =>
+                              SizedBox(width: logoWidth, height: logoHeight),
                         ),
 
-                        // Center Arabic Title: منصة العمري التفاعلية لعلوم الأرض والطبيعة (single line, scaled)
-                        const Expanded(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 16),
-                              child: Text(
-                                'منصة العمري التفاعلية لعلوم الأرض والطبيعة',
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                softWrap: false,
-                                style: TextStyle(
-                                  fontFamily: 'NotoKufi',
-                                  fontSize: 48,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF6B3A22),
-                                  shadows: [
-                                    Shadow(
-                                      color: Colors.white,
-                                      offset: Offset(0, 2),
-                                      blurRadius: 8,
+                        // Center Arabic Title: منصة العمري التفاعلية لعلوم الأرض والطبيعة
+                        Expanded(
+                          child: isMobile
+                              ? Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                  child: Text(
+                                    'منصة العمري التفاعلية لعلوم الأرض والطبيعة',
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    softWrap: true,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: 'NotoKufi',
+                                      fontSize: screenWidth < 380 ? 13.5 : 15.0,
+                                      height: 1.35,
+                                      fontWeight: FontWeight.bold,
+                                      color: const Color(0xFF6B3A22),
+                                      shadows: const [
+                                        Shadow(
+                                          color: Colors.white,
+                                          offset: Offset(0, 2),
+                                          blurRadius: 8,
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
+                                )
+                              : const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding:
+                                        EdgeInsets.symmetric(horizontal: 16),
+                                    child: Text(
+                                      'منصة العمري التفاعلية لعلوم الأرض والطبيعة',
+                                      textAlign: TextAlign.center,
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      style: TextStyle(
+                                        fontFamily: 'NotoKufi',
+                                        fontSize: 48,
+                                        fontWeight: FontWeight.bold,
+                                        color: Color(0xFF6B3A22),
+                                        shadows: [
+                                          Shadow(
+                                            color: Colors.white,
+                                            offset: Offset(0, 2),
+                                            blurRadius: 8,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                          ),
                         ),
 
-                        // King Saud University logo on Right
+                        // D Logo on Right
                         Image.asset(
                           AppAssets.dLogo,
-                          width: 140,
-                          height: 95,
+                          width: logoWidth,
+                          height: logoHeight,
                           fit: BoxFit.contain,
-                          errorBuilder: (c, e, s) => const SizedBox(width: 140),
+                          errorBuilder: (c, e, s) =>
+                              SizedBox(width: logoWidth, height: logoHeight),
                         ),
                       ],
                     ),

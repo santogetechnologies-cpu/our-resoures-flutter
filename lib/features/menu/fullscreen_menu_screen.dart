@@ -38,7 +38,79 @@ class FullscreenMenuScreen extends StatelessWidget {
     required String title,
     double height = 66,
     double fontSize = 38,
+    bool isMobile = false,
   }) {
+    if (isMobile) {
+      final mobileLogoH = (height * 0.48).clamp(24.0, 32.0);
+      return Container(
+        width: double.infinity,
+        constraints: BoxConstraints(minHeight: height),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: ShapeDecoration(
+          color: _kBrownBg,
+          shape: BeveledRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: _kGoldBorder, width: 2.0),
+          ),
+          shadows: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.18),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            // Saudi Vision 2030 logo on the physical Right side (first in RTL)
+            SizedBox(
+              width: 52,
+              child: Center(
+                child: Image.asset(
+                  AppAssets.saudiVisionOriginal,
+                  height: mobileLogoH,
+                  fit: BoxFit.contain,
+                  errorBuilder: (c, e, s) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // Centered Title on 2 readable lines
+            Expanded(
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'NotoKufi',
+                  fontSize: fontSize,
+                  height: 1.3,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+            // d_logo on the physical Left side (last in RTL)
+            SizedBox(
+              width: 38,
+              child: Center(
+                child: Image.asset(
+                  AppAssets.dLogo,
+                  height: mobileLogoH,
+                  fit: BoxFit.contain,
+                  color: Colors.white,
+                  errorBuilder: (c, e, s) => const SizedBox.shrink(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final logoH = (height * 0.75).clamp(34.0, 54.0);
     // Symmetric padding to ensure the title stays perfectly centered without overlapping either logo
     final sidePadding = (logoH * 1.6) + 24;
@@ -183,78 +255,74 @@ class FullscreenMenuScreen extends StatelessWidget {
     required Color bgColor,
     double height = 58,
     double fontSize = 21,
+    bool isMobile = false,
   }) {
+    Widget buildCell(String text, VoidCallback onTap) {
+      final style = TextStyle(
+        fontFamily: 'NotoKufi',
+        fontSize: fontSize,
+        height: isMobile ? 1.28 : null,
+        fontWeight: FontWeight.bold,
+        color: Colors.black,
+      );
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 8 : 14,
+                vertical: isMobile ? 6 : 4,
+              ),
+              alignment: Alignment.center,
+              child: isMobile
+                  ? Text(
+                      text,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    )
+                  : FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        text,
+                        textAlign: TextAlign.center,
+                        style: style,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
       height: height,
       color: bgColor,
       child: Row(
         children: [
           // Right button (First column in RTL)
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: rightOnTap,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  alignment: Alignment.center,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      rightTitle,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: 'NotoKufi',
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          buildCell(rightTitle, rightOnTap),
 
-          // Central vertical double royal navy line (4.5px blue, 3.5px white gap, 4.5px blue)
+          // Central vertical double royal navy line
           Container(
-            width: 12.5,
-            decoration: const BoxDecoration(
+            width: isMobile ? 8.0 : 12.5,
+            decoration: BoxDecoration(
               color: Colors.white,
               border: Border.symmetric(
-                vertical: BorderSide(color: _kNavyDivider, width: 4.5),
+                vertical: BorderSide(
+                  color: _kNavyDivider,
+                  width: isMobile ? 2.5 : 4.5,
+                ),
               ),
             ),
           ),
 
           // Left button (Second column in RTL)
-          Expanded(
-            child: Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: leftOnTap,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                  alignment: Alignment.center,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      leftTitle,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: 'NotoKufi',
-                        fontSize: fontSize,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.black,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+          buildCell(leftTitle, leftOnTap),
         ],
       ),
     );
@@ -346,20 +414,35 @@ class FullscreenMenuScreen extends StatelessWidget {
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, constraints) {
+                  final W = constraints.maxWidth;
                   final H = constraints.maxHeight;
+                  final isMobile = W < 600;
 
-                  // Dynamic responsive dimensions calculated to fit any screen height without scrolling:
-                  final headerH = (H * 0.10).clamp(50.0, 72.0);
-                  final headerFontSize = (headerH * 0.52).clamp(24.0, 40.0);
-                  final logoSize = (H * 0.18).clamp(65.0, 150.0);
+                  // Dynamic responsive dimensions calculated to fit any screen height cleanly:
+                  final headerH = isMobile
+                      ? 56.0
+                      : (H * 0.10).clamp(50.0, 72.0);
+                  final headerFontSize = isMobile
+                      ? (W < 370 ? 11.5 : 13.0)
+                      : (headerH * 0.52).clamp(24.0, 40.0);
+                  final logoSize = isMobile
+                      ? (H * 0.13).clamp(78.0, 108.0)
+                      : (H * 0.18).clamp(65.0, 150.0);
                   final badgeVerticalPadding = (H * 0.008).clamp(3.0, 7.0);
-                  final badgeFontSize = (H * 0.035).clamp(18.0, 24.0);
-                  final rowH = (H * 0.082).clamp(42.0, 62.0);
-                  final rowFontSize = (rowH * 0.38).clamp(16.0, 22.0);
-                  final dividerThick = (rowH * 0.07).clamp(3.0, 4.5);
+                  final badgeFontSize = isMobile
+                      ? 17.5
+                      : (H * 0.035).clamp(18.0, 24.0);
+                  final rowH = isMobile
+                      ? (H * 0.075).clamp(54.0, 64.0)
+                      : (H * 0.082).clamp(42.0, 62.0);
+                  final rowFontSize = isMobile
+                      ? (W < 370 ? 11.5 : 12.8)
+                      : (rowH * 0.38).clamp(16.0, 22.0);
+                  final dividerThick =
+                      isMobile ? 2.5 : (rowH * 0.07).clamp(3.0, 4.5);
                   final bottomBtnH = (H * 0.065).clamp(36.0, 46.0);
                   final bottomBtnW =
-                      (constraints.maxWidth * 0.16).clamp(160.0, 210.0);
+                      (W * (isMobile ? 0.44 : 0.16)).clamp(150.0, 210.0);
                   final bottomBtnFontSize =
                       (bottomBtnH * 0.42).clamp(15.0, 19.0);
                   final vertPadding = (H * 0.012).clamp(6.0, 12.0);
@@ -377,7 +460,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                       child: IntrinsicHeight(
                         child: Padding(
                           padding: EdgeInsets.symmetric(
-                            horizontal: 24,
+                            horizontal: isMobile ? 12 : 24,
                             vertical: vertPadding,
                           ),
                           child: Column(
@@ -393,6 +476,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                         'منصة العمري التفاعلية لعلوم الأرض والطبيعة',
                                     height: headerH,
                                     fontSize: headerFontSize,
+                                    isMobile: isMobile,
                                   ),
                                 ),
                               ),
@@ -465,6 +549,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                 bgColor: _kRowGrey,
                                                 height: rowH,
                                                 fontSize: rowFontSize,
+                                                isMobile: isMobile,
                                               ),
                                               _buildRowDivider(
                                                 thickness: dividerThick,
@@ -488,6 +573,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                 bgColor: _kRowCream,
                                                 height: rowH,
                                                 fontSize: rowFontSize,
+                                                isMobile: isMobile,
                                               ),
                                               _buildRowDivider(
                                                 thickness: dividerThick,
@@ -511,6 +597,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                 bgColor: _kRowGrey,
                                                 height: rowH,
                                                 fontSize: rowFontSize,
+                                                isMobile: isMobile,
                                               ),
                                               _buildRowDivider(
                                                 thickness: dividerThick,
@@ -538,6 +625,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                 bgColor: _kRowCream,
                                                 height: rowH,
                                                 fontSize: rowFontSize,
+                                                isMobile: isMobile,
                                               ),
                                               _buildRowDivider(
                                                 thickness: dividerThick,
@@ -565,6 +653,7 @@ class FullscreenMenuScreen extends StatelessWidget {
                                                 bgColor: _kRowGrey,
                                                 height: rowH,
                                                 fontSize: rowFontSize,
+                                                isMobile: isMobile,
                                               ),
                                             ],
                                           ),
