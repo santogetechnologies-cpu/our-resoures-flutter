@@ -258,6 +258,7 @@ class _MapShellState extends State<MapShell> {
   double _currentLat = 24.694291;
   late final String _viewId;
   late final ScrollController _sidebarScrollController;
+  bool _isMobileSidebarOpen = true;
 
   @override
   void initState() {
@@ -306,10 +307,14 @@ class _MapShellState extends State<MapShell> {
         backgroundColor: const Color(0xFF0B0B19),
         body: LayoutBuilder(
           builder: (context, constraints) {
-            final effectiveSidebarWidth = constraints.maxWidth < 600
+            final isMobile = constraints.maxWidth < 600;
+            final showSidebar = !isMobile || _isMobileSidebarOpen;
+            final effectiveSidebarWidth = isMobile
                 ? (constraints.maxWidth * 0.52)
                     .clamp(240.0, widget.sidebarWidth)
                 : widget.sidebarWidth;
+            final topInset =
+                (isMobile ? MediaQuery.paddingOf(context).top : 0.0) + 16.0;
 
             return Stack(
               children: [
@@ -343,15 +348,33 @@ class _MapShellState extends State<MapShell> {
                   zoom: _currentZoom,
                   latitude: _currentLat,
                   alignment: Alignment.topLeft,
-                  padding: const EdgeInsets.only(left: 16, top: 16),
+                  padding: EdgeInsets.only(left: 16, top: topInset),
                 ),
 
-                // Floating Action Buttons (Home + Reset Zoom)
-                Positioned(
-                  right: effectiveSidebarWidth + 8,
-                  top: 16,
+                // Floating Action Buttons (Menu on closed mobile + Home + Reset Zoom)
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  right: (showSidebar ? effectiveSidebarWidth : 0.0) + 8,
+                  top: topInset,
                   child: Column(
                     children: [
+                      if (isMobile && !showSidebar) ...[
+                        FloatingActionButton(
+                          heroTag: 'fab_menu_${widget.title}',
+                          tooltip: 'فتح القائمة',
+                          onPressed: () =>
+                              setState(() => _isMobileSidebarOpen = true),
+                          backgroundColor: AppColors.primaryBrown,
+                          elevation: 2,
+                          child: const Icon(
+                            Icons.menu_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       FloatingActionButton(
                         heroTag: 'fab_home_${widget.title}',
                         onPressed: () => Navigator.of(context).pop(),
@@ -387,118 +410,176 @@ class _MapShellState extends State<MapShell> {
                 ),
 
                 // Right-side Sidebar matching Android activity_*.xml
-                Positioned(
-                  right: 0,
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 240),
+                  curve: Curves.easeOutCubic,
+                  right: showSidebar ? 0.0 : -effectiveSidebarWidth,
                   top: 0,
                   bottom: 0,
                   width: effectiveSidebarWidth,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      image: const DecorationImage(
-                        image: AssetImage(AppAssets.wallpaper),
-                        fit: BoxFit.cover,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withOpacity(0.35),
-                          blurRadius: 16,
-                          offset: const Offset(-4, 0),
+                  child: IgnorePointer(
+                    ignoring: !showSidebar,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        image: const DecorationImage(
+                          image: AssetImage(AppAssets.wallpaper),
+                          fit: BoxFit.cover,
                         ),
-                      ],
-                    ),
-                    child: SafeArea(
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 30),
-                          // Title
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                widget.title,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  fontFamily: 'NotoKufi',
-                                  fontSize: 30,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textBlack,
+                        boxShadow: showSidebar
+                            ? [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.35),
+                                  blurRadius: 16,
+                                  offset: const Offset(-4, 0),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: SafeArea(
+                        child: Column(
+                          children: [
+                            if (isMobile)
+                              Padding(
+                                padding:
+                                    const EdgeInsets.fromLTRB(12, 8, 12, 2),
+                                child: Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Tooltip(
+                                    message: 'إغلاق القائمة',
+                                    child: Material(
+                                      color: AppColors.primaryBrown,
+                                      borderRadius: BorderRadius.circular(10),
+                                      elevation: 2,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => setState(
+                                            () => _isMobileSidebarOpen = false),
+                                        child: const Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              horizontal: 10, vertical: 6),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Icon(
+                                                Icons.close_rounded,
+                                                color: Colors.white,
+                                                size: 18,
+                                              ),
+                                              SizedBox(width: 4),
+                                              Text(
+                                                'إغلاق',
+                                                style: TextStyle(
+                                                  fontFamily: 'NotoKufi',
+                                                  fontSize: 12,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.white,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              const SizedBox(height: 30),
+                            // Title
+                            Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 16),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  widget.title,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontFamily: 'NotoKufi',
+                                    fontSize: 30,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textBlack,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
+                            const SizedBox(height: 16),
 
-                          // Sidebar scrollable content (unified scroll view for all buttons)
-                          Expanded(
-                            child: Scrollbar(
-                              controller: _sidebarScrollController,
-                              thumbVisibility: true,
-                              interactive: true,
-                              radius: const Radius.circular(8),
-                              thickness: 8.0,
-                              child: SingleChildScrollView(
+                            // Sidebar scrollable content (unified scroll view for all buttons)
+                            Expanded(
+                              child: Scrollbar(
                                 controller: _sidebarScrollController,
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                padding: const EdgeInsets.only(bottom: 60),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    if (widget.onBriefPressed != null) ...[
-                                      Container(
-                                        width: double.infinity,
-                                        height: 70,
-                                        margin: const EdgeInsets.only(
-                                            left: 21, right: 21, bottom: 16),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.mainMenuBtnBg,
-                                          borderRadius: BorderRadius.circular(
-                                              AppColors.borderRadius),
-                                          border: Border.all(
-                                              color:
-                                                  Colors.white.withOpacity(0.8),
-                                              width: 1.5),
-                                          boxShadow: [
-                                            BoxShadow(
-                                              color: Colors.black
-                                                  .withOpacity(0.12),
-                                              blurRadius: 6,
-                                              offset: const Offset(0, 3),
-                                            ),
-                                          ],
-                                        ),
-                                        child: Material(
-                                          color: Colors.transparent,
-                                          child: InkWell(
+                                thumbVisibility: true,
+                                interactive: true,
+                                radius: const Radius.circular(8),
+                                thickness: 8.0,
+                                child: SingleChildScrollView(
+                                  controller: _sidebarScrollController,
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  padding: const EdgeInsets.only(bottom: 60),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      if (widget.onBriefPressed != null) ...[
+                                        Container(
+                                          width: double.infinity,
+                                          height: 70,
+                                          margin: const EdgeInsets.only(
+                                              left: 21, right: 21, bottom: 16),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.mainMenuBtnBg,
                                             borderRadius: BorderRadius.circular(
                                                 AppColors.borderRadius),
-                                            onTap: widget.onBriefPressed,
-                                            child: Center(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Text(
-                                                  widget.briefButtonText,
-                                                  style: const TextStyle(
-                                                    fontFamily: 'NotoKufi',
-                                                    fontSize: 25,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: AppColors.textBlack,
+                                            border: Border.all(
+                                                color: Colors.white
+                                                    .withOpacity(0.8),
+                                                width: 1.5),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color: Colors.black
+                                                    .withOpacity(0.12),
+                                                blurRadius: 6,
+                                                offset: const Offset(0, 3),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Material(
+                                            color: Colors.transparent,
+                                            child: InkWell(
+                                              borderRadius:
+                                                  BorderRadius.circular(
+                                                      AppColors.borderRadius),
+                                              onTap: widget.onBriefPressed,
+                                              child: Center(
+                                                child: FittedBox(
+                                                  fit: BoxFit.scaleDown,
+                                                  child: Text(
+                                                    widget.briefButtonText,
+                                                    style: const TextStyle(
+                                                      fontFamily: 'NotoKufi',
+                                                      fontSize: 25,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color:
+                                                          AppColors.textBlack,
+                                                    ),
                                                   ),
                                                 ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ),
+                                      ],
+                                      widget.sidebarContent,
                                     ],
-                                    widget.sidebarContent,
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
