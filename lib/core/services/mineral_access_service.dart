@@ -125,6 +125,7 @@ class MineralAccessService {
   // Opaque server-issued passkey session tokens scoped strictly per approved mineral
   // (kept in memory; never stores plaintext passkeys or hashes in browser storage).
   final Map<String, String> _sessionTokensByMineral = {};
+  final Map<String, DateTime> _sessionExpiresByMineral = {};
   String? _deviceId;
   String? _activeSessionToken;
   String? _activePasskeyHint;
@@ -139,15 +140,30 @@ class MineralAccessService {
   Set<String> get activeSessionMinerals =>
       Set<String>.unmodifiable(_activeSessionMinerals);
 
-  String? sessionTokenForMineral(String mineralKey) =>
-      _sessionTokensByMineral[mineralKey.trim()];
+  String? sessionTokenForMineral(String mineralKey) {
+    final key = mineralKey.trim();
+    final exp = _sessionExpiresByMineral[key];
+    if (exp != null && exp.isBefore(DateTime.now().toUtc())) {
+      clearGuestAccessSession(mineralKey: key);
+      return null;
+    }
+    return _sessionTokensByMineral[key];
+  }
 
   void clearGuestAccessSession({String? mineralKey}) {
     if (mineralKey != null && mineralKey.trim().isNotEmpty) {
       final key = mineralKey.trim();
       final removedToken = _sessionTokensByMineral.remove(key);
+      _sessionExpiresByMineral.remove(key);
       if (removedToken != null) {
-        _sessionTokensByMineral.removeWhere((_, tok) => tok == removedToken);
+        final expiredOrMatchingKeys = _sessionTokensByMineral.entries
+            .where((e) => e.value == removedToken)
+            .map((e) => e.key)
+            .toList();
+        for (final k in expiredOrMatchingKeys) {
+          _sessionTokensByMineral.remove(k);
+          _sessionExpiresByMineral.remove(k);
+        }
       }
       _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
       if (_sessionTokensByMineral.isEmpty ||
@@ -164,6 +180,7 @@ class MineralAccessService {
       return;
     }
     _sessionTokensByMineral.clear();
+    _sessionExpiresByMineral.clear();
     _activeSessionToken = null;
     _activePasskeyHint = null;
     _activeSessionExpiresAt = null;
@@ -200,8 +217,13 @@ class MineralAccessService {
         await _kvStorage.removeItem(key: _persistedSessionsKey);
         return;
       }
+      final expiresMap = <String, String>{
+        for (final entry in _sessionExpiresByMineral.entries)
+          entry.key: entry.value.toIso8601String(),
+      };
       final payload = jsonEncode({
         'tokens': _sessionTokensByMineral,
+        'expiresMap': expiresMap,
         'activeToken': _activeSessionToken,
         'hint': _activePasskeyHint,
         'expiresAt': _activeSessionExpiresAt?.toIso8601String(),
@@ -278,26 +300,41 @@ class MineralAccessService {
       if (raw != null && raw.trim().isNotEmpty) {
         final decoded = jsonDecode(raw);
         if (decoded is Map) {
-          final expiresAt = DateTime.tryParse(
+          final nowUtc = DateTime.now().toUtc();
+          final fallbackExpiresAt = DateTime.tryParse(
             decoded['expiresAt']?.toString() ?? '',
           );
-          if (expiresAt != null && expiresAt.isBefore(DateTime.now().toUtc())) {
-            await _kvStorage.removeItem(key: _persistedSessionsKey);
-            return;
+          final expiresMap = decoded['expiresMap'];
+          final parsedExpires = <String, DateTime>{};
+          if (expiresMap is Map) {
+            expiresMap.forEach((k, v) {
+              final dt = DateTime.tryParse(v?.toString() ?? '');
+              if (dt != null) parsedExpires[k.toString().trim()] = dt;
+            });
           }
+
           final tokens = decoded['tokens'];
           if (tokens is Map) {
             tokens.forEach((k, v) {
               final mk = k.toString().trim();
               final tok = v?.toString().trim() ?? '';
-              if (mk.isNotEmpty && tok.isNotEmpty) {
+              final mkExp = parsedExpires[mk] ?? fallbackExpiresAt;
+              final expired = mkExp != null && mkExp.isBefore(nowUtc);
+              if (mk.isNotEmpty && tok.isNotEmpty && !expired) {
                 _sessionTokensByMineral[mk] = tok;
+                if (mkExp != null) {
+                  _sessionExpiresByMineral[mk] = mkExp;
+                }
               }
             });
           }
+          if (_sessionTokensByMineral.isEmpty) {
+            await _kvStorage.removeItem(key: _persistedSessionsKey);
+            return;
+          }
           _activeSessionToken = decoded['activeToken']?.toString();
           _activePasskeyHint = decoded['hint']?.toString();
-          _activeSessionExpiresAt = expiresAt;
+          _activeSessionExpiresAt = fallbackExpiresAt;
           _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
         }
       }
@@ -1185,6 +1222,9 @@ class MineralAccessService {
         if (token != null && token.isNotEmpty) {
           for (final mk in unlocked) {
             _sessionTokensByMineral[mk] = token;
+            if (expiresAt != null) {
+              _sessionExpiresByMineral[mk] = expiresAt;
+            }
           }
           _activeSessionToken = token;
           _activePasskeyHint = hint;
@@ -1202,13 +1242,22 @@ class MineralAccessService {
           unlockedCount: unlocked.length,
           unlockedMinerals: unlocked.toList(),
         );
-      } else if (code == 'REVOKED' || code == 'EXPIRED') {
-        clearGuestAccessSession(mineralKey: expectedClean);
+      }
+
+      String errorMessage =
+          data['message']?.toString() ?? 'Invalid or expired passkey.';
+      if (code == 'WRONG_MINERAL' &&
+          expectedClean != null &&
+          expectedClean.isNotEmpty) {
+        final allowedLabels = unlocked.map(formatMineralKeyFallback).join(', ');
+        errorMessage = allowedLabels.isNotEmpty
+            ? 'Invalid passkey for ${formatMineralKeyFallback(expectedClean)}. This passkey is only authorized for $allowedLabels.'
+            : 'Invalid passkey for ${formatMineralKeyFallback(expectedClean)}.';
       }
       return PasskeyVerificationResult(
         valid: false,
         code: code,
-        message: data['message']?.toString() ?? 'Invalid or expired passkey.',
+        message: errorMessage,
         passkeyHint: hint,
         expiresAt: expiresAt,
         unlockedCount: 0,
