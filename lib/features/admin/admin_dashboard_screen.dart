@@ -1904,17 +1904,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     bool useCustomExpiry = false;
     DateTime customExpiry = DateTime.now().add(const Duration(days: 30));
 
-    final targetEmailLower = req.userEmail.trim().toLowerCase();
-    final siblingPending = targetEmailLower.isEmpty
-        ? const <LocationAccessRequestRecord>[]
-        : (_snapshot?.locationRequests ?? const [])
-            .where((r) =>
-                r.userEmail.trim().toLowerCase() == targetEmailLower &&
-                r.status == 'Pending' &&
-                r.id != req.id)
-            .toList();
-    bool batchApproveSiblings = siblingPending.isNotEmpty;
-
     final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
@@ -2030,24 +2019,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         ),
                       ),
                     ],
-                    if (siblingPending.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      CheckboxListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        controlAffinity: ListTileControlAffinity.leading,
-                        value: batchApproveSiblings,
-                        onChanged: (v) => setDialogState(
-                            () => batchApproveSiblings = v == true),
-                        title: Text(
-                          'Approve all ${siblingPending.length + 1} pending requests from ${req.userName} together (single shared email passkey)',
-                          style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
                     const SizedBox(height: 10),
                     TextField(
                       controller: noteCtrl,
@@ -2084,10 +2055,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     noteCtrl.dispose();
     if (confirmed != true) return;
 
-    final targetIds = <String>[
-      req.id,
-      if (batchApproveSiblings) ...siblingPending.map((e) => e.id),
-    ];
+    final targetIds = <String>[req.id];
 
     try {
       final res = await _service.approveLocationRequestsWithPasskey(

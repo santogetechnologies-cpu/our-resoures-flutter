@@ -115,21 +115,46 @@ class MineralAccessService {
   final Map<String, UnlockedMineralSession> _unlockedSessions = {};
   bool _hasRestoredPersisted = false;
 
-  // Opaque server-issued passkey session token (kept strictly in memory; never
-  // stores plaintext passkeys or hashes in browser storage).
+  // Opaque server-issued passkey session tokens scoped strictly per approved mineral
+  // (kept in memory; never stores plaintext passkeys or hashes in browser storage).
+  final Map<String, String> _sessionTokensByMineral = {};
   String? _activeSessionToken;
   String? _activePasskeyHint;
   DateTime? _activeSessionExpiresAt;
   Set<String> _activeSessionMinerals = {};
 
-  bool get hasActivePasskeySession => _activeSessionToken != null;
+  bool get hasActivePasskeySession =>
+      _sessionTokensByMineral.isNotEmpty || _activeSessionToken != null;
   String? get activeSessionToken => _activeSessionToken;
   String? get activePasskeyHint => _activePasskeyHint;
   DateTime? get activeSessionExpiresAt => _activeSessionExpiresAt;
   Set<String> get activeSessionMinerals =>
       Set<String>.unmodifiable(_activeSessionMinerals);
 
-  void clearGuestAccessSession() {
+  String? sessionTokenForMineral(String mineralKey) =>
+      _sessionTokensByMineral[mineralKey.trim()];
+
+  void clearGuestAccessSession({String? mineralKey}) {
+    if (mineralKey != null && mineralKey.trim().isNotEmpty) {
+      final key = mineralKey.trim();
+      final removedToken = _sessionTokensByMineral.remove(key);
+      if (removedToken != null) {
+        _sessionTokensByMineral.removeWhere((_, tok) => tok == removedToken);
+      }
+      _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
+      if (_sessionTokensByMineral.isEmpty ||
+          _activeSessionToken == removedToken) {
+        _activeSessionToken = _sessionTokensByMineral.values.isNotEmpty
+            ? _sessionTokensByMineral.values.last
+            : null;
+        if (_activeSessionToken == null) {
+          _activePasskeyHint = null;
+          _activeSessionExpiresAt = null;
+        }
+      }
+      return;
+    }
+    _sessionTokensByMineral.clear();
     _activeSessionToken = null;
     _activePasskeyHint = null;
     _activeSessionExpiresAt = null;
@@ -783,18 +808,18 @@ class MineralAccessService {
     String mineralKey,
   ) async {
     try {
+      final token = sessionTokenForMineral(mineralKey);
       final response = await _client.rpc(
         'get_mineral_access_gate',
         params: {
           'p_mineral_key': mineralKey,
-          if (_activeSessionToken != null)
-            'p_session_token': _activeSessionToken,
+          if (token != null) 'p_session_token': token,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
       final status = data['status']?.toString() ?? 'PasskeyRequired';
       if (status == 'Revoked' || status == 'PasskeyExpired') {
-        clearGuestAccessSession();
+        clearGuestAccessSession(mineralKey: mineralKey);
       }
       return MineralAccessGateResult.fromJson(data);
     } on PostgrestException catch (e) {
@@ -821,22 +846,26 @@ class MineralAccessService {
   /// Queries server-side authorization for a restricted mineral location.
   /// Returns exact Latitude & Longitude ONLY for Admin or active passkey session.
   Future<LocationAccessCoordinateResult> getLocationAccessAndCoordinates(
-    String locationKey,
-  ) async {
+    String locationKey, {
+    String? mineralKey,
+  }) async {
+    final resolvedMineral = (mineralKey ?? '').trim().isNotEmpty
+        ? mineralKey!.trim()
+        : locationKey.split('_').first.trim();
     try {
+      final token = sessionTokenForMineral(resolvedMineral);
       final response = await _client.rpc(
         'get_location_access_and_coordinates',
         params: {
           'p_location_key': locationKey,
-          if (_activeSessionToken != null)
-            'p_session_token': _activeSessionToken,
+          if (token != null) 'p_session_token': token,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
       final authorized = data['authorized'] == true;
       final status = data['status']?.toString() ?? 'PasskeyRequired';
       if (!authorized && (status == 'Revoked' || status == 'PasskeyExpired')) {
-        clearGuestAccessSession();
+        clearGuestAccessSession(mineralKey: resolvedMineral);
       }
       return LocationAccessCoordinateResult(
         authorized: authorized,
@@ -1011,8 +1040,12 @@ class MineralAccessService {
   }
 
   /// Verifies an Admin-issued passkey without customer login, establishing an
-  /// active server-side session token that unlocks authorized minerals.
-  Future<PasskeyVerificationResult> verifyGuestPasskey(String passkey) async {
+  /// active server-side session token that unlocks ONLY the authorized minerals
+  /// linked to that passkey.
+  Future<PasskeyVerificationResult> verifyGuestPasskey(
+    String passkey, {
+    String? expectedMineralKey,
+  }) async {
     final cleanKey = passkey.trim();
     if (cleanKey.isEmpty) {
       return const PasskeyVerificationResult(
@@ -1021,35 +1054,77 @@ class MineralAccessService {
         message: 'Please enter your access passkey.',
       );
     }
+    final expectedClean = expectedMineralKey?.trim();
     try {
       final response = await _client.rpc(
         'verify_guest_passkey',
-        params: {'p_passkey': cleanKey},
+        params: {
+          'p_passkey': cleanKey,
+          if (expectedClean != null && expectedClean.isNotEmpty)
+            'p_mineral_key': expectedClean,
+        },
       );
       final data = Map<String, dynamic>.from(response as Map);
       final valid = data['valid'] == true;
       final code = data['code']?.toString() ?? 'INVALID_PASSKEY';
+      final unlocked = (data['mineral_keys'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toSet() ??
+          {};
+      final hint = data['passkey_hint']?.toString();
+      final expiresAt = DateTime.tryParse(data['expires_at']?.toString() ?? '');
+
       if (valid) {
-        _activeSessionToken = data['session_token']?.toString();
-        _activePasskeyHint = data['passkey_hint']?.toString();
-        _activeSessionExpiresAt =
-            DateTime.tryParse(data['expires_at']?.toString() ?? '');
-        _activeSessionMinerals = (data['mineral_keys'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .where((e) => e.isNotEmpty)
-                .toSet() ??
-            {};
+        if (expectedClean != null &&
+            expectedClean.isNotEmpty &&
+            !unlocked.contains(expectedClean)) {
+          final allowedLabels =
+              unlocked.map(formatMineralKeyFallback).join(', ');
+          return PasskeyVerificationResult(
+            valid: false,
+            code: 'WRONG_MINERAL',
+            message: allowedLabels.isNotEmpty
+                ? 'This passkey is only authorized for $allowedLabels, not ${formatMineralKeyFallback(expectedClean)}.'
+                : 'This passkey does not cover ${formatMineralKeyFallback(expectedClean)}.',
+            passkeyHint: hint,
+            expiresAt: expiresAt,
+            unlockedCount: unlocked.length,
+            unlockedMinerals: unlocked.toList(),
+          );
+        }
+
+        final token = data['session_token']?.toString();
+        if (token != null && token.isNotEmpty) {
+          for (final mk in unlocked) {
+            _sessionTokensByMineral[mk] = token;
+          }
+          _activeSessionToken = token;
+          _activePasskeyHint = hint;
+          _activeSessionExpiresAt = expiresAt;
+          _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
+        }
+        return PasskeyVerificationResult(
+          valid: true,
+          code: code,
+          message:
+              data['message']?.toString() ?? 'Passkey verified successfully.',
+          passkeyHint: hint,
+          expiresAt: expiresAt,
+          unlockedCount: unlocked.length,
+          unlockedMinerals: unlocked.toList(),
+        );
       } else if (code == 'REVOKED' || code == 'EXPIRED') {
-        clearGuestAccessSession();
+        clearGuestAccessSession(mineralKey: expectedClean);
       }
       return PasskeyVerificationResult(
-        valid: valid,
+        valid: false,
         code: code,
         message: data['message']?.toString() ?? 'Invalid or expired passkey.',
-        passkeyHint: data['passkey_hint']?.toString(),
-        expiresAt: DateTime.tryParse(data['expires_at']?.toString() ?? ''),
-        unlockedCount: _activeSessionMinerals.length,
-        unlockedMinerals: _activeSessionMinerals.toList(),
+        passkeyHint: hint,
+        expiresAt: expiresAt,
+        unlockedCount: 0,
+        unlockedMinerals: const [],
       );
     } on PostgrestException catch (e) {
       return PasskeyVerificationResult(

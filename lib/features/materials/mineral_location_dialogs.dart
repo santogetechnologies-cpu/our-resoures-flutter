@@ -177,7 +177,10 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
       _passkeySuccessInfo = null;
     });
 
-    final verifyRes = await _service.verifyGuestPasskey(code);
+    final verifyRes = await _service.verifyGuestPasskey(
+      code,
+      expectedMineralKey: widget.mineralKey,
+    );
     if (!mounted) return;
 
     if (!verifyRes.valid) {
@@ -1149,7 +1152,10 @@ class _MineralLocationPopupDialogState
 
   Future<void> _loadStatus() async {
     setState(() => _loading = true);
-    final res = await _service.getLocationAccessAndCoordinates(widget.locationKey);
+    final res = await _service.getLocationAccessAndCoordinates(
+      widget.locationKey,
+      mineralKey: widget.mineralKey,
+    );
     if (!mounted) return;
     setState(() {
       _result = res;
@@ -1167,7 +1173,10 @@ class _MineralLocationPopupDialogState
       _verifyingPasskey = true;
       _passkeyError = null;
     });
-    final res = await _service.verifyGuestPasskey(code);
+    final res = await _service.verifyGuestPasskey(
+      code,
+      expectedMineralKey: widget.mineralKey,
+    );
     if (!mounted) return;
     if (!res.valid) {
       setState(() {
@@ -1378,13 +1387,15 @@ class _MineralLocationPopupDialogState
                           _buildApprovedCoordinatesCard(res!)
                         else
                           _buildLockedCoordinatesCard(status, res),
-                        if (_service.hasActivePasskeySession) ...[
+                        if (_service.sessionTokenForMineral(widget.mineralKey) != null) ...[
                           const SizedBox(height: 12),
                           Align(
                             alignment: Alignment.centerRight,
                             child: TextButton.icon(
                               onPressed: () {
-                                _service.clearGuestAccessSession();
+                                _service.clearGuestAccessSession(
+                                  mineralKey: widget.mineralKey,
+                                );
                                 _loadStatus();
                               },
                               icon: const Icon(Icons.lock_reset_rounded,
@@ -1441,6 +1452,17 @@ class _MineralLocationPopupDialogState
               ),
             ],
           ),
+          if (res.adminResponse == 'Administrator full access') ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Unlocked via active Administrator session in this browser.',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF166534),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),
