@@ -2173,6 +2173,73 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
+  Future<void> _deleteLocationRequestDialog(
+      LocationAccessRequestRecord req) async {
+    final mineralLabel = _mineralDisplay(req.mineralKey);
+    final isApproved = req.status == 'Approved';
+    final confirmed = await _showLtrDialog<bool>(
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Mineral Access Request'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Permanently delete this access request from ${req.userName} (${req.userEmail}) for $mineralLabel?',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  height: 1.4,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                isApproved
+                    ? 'This request is currently Approved. Deleting it will immediately revoke its linked passkey and end any active coordinate sessions.'
+                    : 'This removes the request record from the dashboard without sending an email notification to the customer.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.4,
+                  color: isApproved
+                      ? const Color(0xFFB91C1C)
+                      : _AdminColors.inkMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Confirm Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await _service.deleteLocationAccessRequest(req.id);
+      if (!mounted) return;
+      _showToast('Access request for $mineralLabel deleted.');
+      await _loadDashboardData(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      _showToast('Failed to delete access request: $e', isError: true);
+    }
+  }
+
   Future<void> _showLocationRequestDetailsDialog(
       LocationAccessRequestRecord req) async {
     final coordFuture = _service.fetchExactCoordinatesForAdmin(req.locationKey);
@@ -2344,6 +2411,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               },
               child: const Text('Revoke Access'),
             ),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: const Color(0xFFB91C1C),
+              side: const BorderSide(color: Color(0xFFFCA5A5)),
+            ),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              _deleteLocationRequestDialog(req);
+            },
+            icon: const Icon(Icons.delete_outline_rounded, size: 17),
+            label: const Text('Delete'),
+          ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Close'),
@@ -2958,6 +3037,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       color: const Color(0xFF334155),
                       onPressed: () => _showLocationRequestDetailsDialog(req),
                     ),
+                    const SizedBox(width: 4),
+                    _buildTableActionIcon(
+                      tooltip: 'Delete Request',
+                      icon: Icons.delete_outline_rounded,
+                      color: const Color(0xFFB91C1C),
+                      onPressed: () => _deleteLocationRequestDialog(req),
+                    ),
                   ],
                 ),
               ),
@@ -3102,6 +3188,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                       child: const Text('Revoke'),
                     ),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFB91C1C),
+                      side: const BorderSide(color: Color(0xFFFCA5A5)),
+                    ),
+                    onPressed: () => _deleteLocationRequestDialog(req),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                    label: const Text('Delete'),
+                  ),
                 ],
               ),
             ],
@@ -3115,6 +3210,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final normalized = action.toLowerCase();
     if (normalized.contains('denied') ||
         normalized.contains('reject') ||
+        normalized.contains('delet') ||
         normalized.contains('invalid') ||
         normalized.contains('rate_limit')) {
       return 'Rejected';
@@ -3152,6 +3248,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Request Rejected';
       case 'REVOKED':
         return 'Access Revoked';
+      case 'REQUEST_DELETED':
+        return 'Request Deleted';
       case 'COORDINATES_ACCESSED':
         return 'Exact Coordinates Viewed';
       case 'ACCESS_DENIED':
@@ -3184,6 +3282,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return Icons.cancel_outlined;
       case 'REVOKED':
         return Icons.block_rounded;
+      case 'REQUEST_DELETED':
+        return Icons.delete_outline_rounded;
       default:
         return Icons.history_rounded;
     }
@@ -3687,6 +3787,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         DropdownMenuItem(
                           value: 'REVOKED',
                           child: Text('REVOKED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'REQUEST_DELETED',
+                          child: Text('REQUEST_DELETED'),
                         ),
                         DropdownMenuItem(
                           value: 'COORDINATES_ACCESSED',

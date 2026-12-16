@@ -1217,6 +1217,19 @@ class MineralAccessService {
     );
   }
 
+  Future<void> deleteLocationAccessRequest(String requestId) async {
+    final response = await _client.rpc(
+      'admin_delete_location_access_request',
+      params: {'p_request_id': requestId},
+    );
+    final data = Map<String, dynamic>.from(response as Map);
+    if (data['success'] != true) {
+      throw Exception(
+        data['message']?.toString() ?? 'Failed to delete location request.',
+      );
+    }
+  }
+
   Future<({double latitude, double longitude})?> fetchExactCoordinatesForAdmin(
     String locationKey,
   ) async {
