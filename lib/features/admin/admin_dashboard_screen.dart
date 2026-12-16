@@ -3211,6 +3211,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     if (normalized.contains('denied') ||
         normalized.contains('reject') ||
         normalized.contains('delet') ||
+        normalized.contains('blocked') ||
         normalized.contains('invalid') ||
         normalized.contains('rate_limit')) {
       return 'Rejected';
@@ -3242,6 +3243,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return 'Invalid Passkey Attempt';
       case 'PASSKEY_EXPIRED':
         return 'Expired Passkey Attempt';
+      case 'PASSKEY_REUSE_BLOCKED':
+        return 'Multi-User Passkey Reuse Blocked';
       case 'RATE_LIMITED':
         return 'Verification Rate Limited';
       case 'REJECTED':
@@ -3272,6 +3275,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case 'COORDINATES_ACCESSED':
         return Icons.my_location_rounded;
       case 'PASSKEY_INVALID':
+      case 'PASSKEY_REUSE_BLOCKED':
       case 'ACCESS_DENIED':
         return Icons.gpp_bad_outlined;
       case 'PASSKEY_EXPIRED':
@@ -3775,6 +3779,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         DropdownMenuItem(
                           value: 'PASSKEY_EXPIRED',
                           child: Text('PASSKEY_EXPIRED'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PASSKEY_REUSE_BLOCKED',
+                          child: Text('PASSKEY_REUSE_BLOCKED'),
                         ),
                         DropdownMenuItem(
                           value: 'RATE_LIMITED',

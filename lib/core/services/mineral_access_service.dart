@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../utils/supabase_auth_storage.dart';
@@ -31,6 +35,9 @@ class MineralAccessService {
   final SafeGotrueAsyncStorage _kvStorage = SafeGotrueAsyncStorage();
   static const String _persistedCredentialsKey =
       'alamri_mineral_customer_passkeys_v1';
+  static const String _deviceIdStorageKey = 'alamri_device_identity_v1';
+  static const String _persistedSessionsKey =
+      'alamri_active_mineral_sessions_v1';
 
   /// Ordered list of the 11 restricted minerals for UI checkbox rendering.
   static const List<RestrictedMineralOption> restrictedMineralOptions = [
@@ -118,6 +125,7 @@ class MineralAccessService {
   // Opaque server-issued passkey session tokens scoped strictly per approved mineral
   // (kept in memory; never stores plaintext passkeys or hashes in browser storage).
   final Map<String, String> _sessionTokensByMineral = {};
+  String? _deviceId;
   String? _activeSessionToken;
   String? _activePasskeyHint;
   DateTime? _activeSessionExpiresAt;
@@ -152,6 +160,7 @@ class MineralAccessService {
           _activeSessionExpiresAt = null;
         }
       }
+      unawaited(_persistSessions());
       return;
     }
     _sessionTokensByMineral.clear();
@@ -159,6 +168,46 @@ class MineralAccessService {
     _activePasskeyHint = null;
     _activeSessionExpiresAt = null;
     _activeSessionMinerals = {};
+    unawaited(_persistSessions());
+  }
+
+  Future<String> _getOrCreateDeviceId() async {
+    if (_deviceId != null && _deviceId!.length >= 16) {
+      return _deviceId!;
+    }
+    try {
+      final saved = await _kvStorage.getItem(key: _deviceIdStorageKey);
+      if (saved != null && saved.trim().length >= 16) {
+        _deviceId = saved.trim();
+        return _deviceId!;
+      }
+    } catch (_) {}
+
+    final rng = Random.secure();
+    final bytes = List<int>.generate(32, (_) => rng.nextInt(256));
+    final generated =
+        bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    _deviceId = generated;
+    try {
+      await _kvStorage.setItem(key: _deviceIdStorageKey, value: generated);
+    } catch (_) {}
+    return generated;
+  }
+
+  Future<void> _persistSessions() async {
+    try {
+      if (_sessionTokensByMineral.isEmpty) {
+        await _kvStorage.removeItem(key: _persistedSessionsKey);
+        return;
+      }
+      final payload = jsonEncode({
+        'tokens': _sessionTokensByMineral,
+        'activeToken': _activeSessionToken,
+        'hint': _activePasskeyHint,
+        'expiresAt': _activeSessionExpiresAt?.toIso8601String(),
+      });
+      await _kvStorage.setItem(key: _persistedSessionsKey, value: payload);
+    } catch (_) {}
   }
 
   bool isRestricted(String mineralKey) {
@@ -222,6 +271,36 @@ class MineralAccessService {
     _unlockedSessions.clear();
     try {
       await _kvStorage.removeItem(key: _persistedCredentialsKey);
+    } catch (_) {}
+    await _getOrCreateDeviceId();
+    try {
+      final raw = await _kvStorage.getItem(key: _persistedSessionsKey);
+      if (raw != null && raw.trim().isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final expiresAt = DateTime.tryParse(
+            decoded['expiresAt']?.toString() ?? '',
+          );
+          if (expiresAt != null && expiresAt.isBefore(DateTime.now().toUtc())) {
+            await _kvStorage.removeItem(key: _persistedSessionsKey);
+            return;
+          }
+          final tokens = decoded['tokens'];
+          if (tokens is Map) {
+            tokens.forEach((k, v) {
+              final mk = k.toString().trim();
+              final tok = v?.toString().trim() ?? '';
+              if (mk.isNotEmpty && tok.isNotEmpty) {
+                _sessionTokensByMineral[mk] = tok;
+              }
+            });
+          }
+          _activeSessionToken = decoded['activeToken']?.toString();
+          _activePasskeyHint = decoded['hint']?.toString();
+          _activeSessionExpiresAt = expiresAt;
+          _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
+        }
+      }
     } catch (_) {}
   }
 
@@ -808,12 +887,15 @@ class MineralAccessService {
     String mineralKey,
   ) async {
     try {
+      await restoreAndValidatePersistedAccess();
+      final deviceId = await _getOrCreateDeviceId();
       final token = sessionTokenForMineral(mineralKey);
       final response = await _client.rpc(
         'get_mineral_access_gate',
         params: {
           'p_mineral_key': mineralKey,
           if (token != null) 'p_session_token': token,
+          'p_device_id': deviceId,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
@@ -853,12 +935,15 @@ class MineralAccessService {
         ? mineralKey!.trim()
         : locationKey.split('_').first.trim();
     try {
+      await restoreAndValidatePersistedAccess();
+      final deviceId = await _getOrCreateDeviceId();
       final token = sessionTokenForMineral(resolvedMineral);
       final response = await _client.rpc(
         'get_location_access_and_coordinates',
         params: {
           'p_location_key': locationKey,
           if (token != null) 'p_session_token': token,
+          'p_device_id': deviceId,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
@@ -1056,12 +1141,14 @@ class MineralAccessService {
     }
     final expectedClean = expectedMineralKey?.trim();
     try {
+      final deviceId = await _getOrCreateDeviceId();
       final response = await _client.rpc(
         'verify_guest_passkey',
         params: {
           'p_passkey': cleanKey,
           if (expectedClean != null && expectedClean.isNotEmpty)
             'p_mineral_key': expectedClean,
+          'p_device_id': deviceId,
         },
       );
       final data = Map<String, dynamic>.from(response as Map);
@@ -1103,6 +1190,7 @@ class MineralAccessService {
           _activePasskeyHint = hint;
           _activeSessionExpiresAt = expiresAt;
           _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
+          await _persistSessions();
         }
         return PasskeyVerificationResult(
           valid: true,
