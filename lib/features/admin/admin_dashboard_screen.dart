@@ -875,7 +875,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   index: 2,
                   icon: Icons.history_rounded,
                   label: 'Access & Approval Audit Log',
-                  badgeCount: _snapshot?.locationLogs.length,
                 ),
                 _sidebarNavItem(
                   index: 3,
