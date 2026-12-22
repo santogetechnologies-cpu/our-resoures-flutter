@@ -95,6 +95,16 @@ class MineralAccessService {
     return digits.length >= 8 && digits.length <= 15;
   }
 
+  /// Validates that [raw] looks like an issued mineral access passkey
+  /// (e.g. `ALM-9826-SW56-KPGU`), rejecting empty, whitespace, or placeholder text.
+  static bool isValidPasskeyFormat(String raw) {
+    final clean = raw.trim().toUpperCase();
+    if (clean.isEmpty || clean == 'ALM-XXXX-XXXX-XXXX') return false;
+    return RegExp(r'^ALM-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$')
+            .hasMatch(clean) ||
+        RegExp(r'^[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})+$').hasMatch(clean);
+  }
+
   /// Formats mineral names consistently as `Arabic (English)`.
   static String formatMineralLabel({
     required String nameAr,
@@ -129,6 +139,7 @@ class MineralAccessService {
   String? _deviceId;
   String? _activeSessionToken;
   String? _activePasskeyHint;
+  String? _activeVerifiedPasskey;
   DateTime? _activeSessionExpiresAt;
   Set<String> _activeSessionMinerals = {};
 
@@ -136,6 +147,7 @@ class MineralAccessService {
       _sessionTokensByMineral.isNotEmpty || _activeSessionToken != null;
   String? get activeSessionToken => _activeSessionToken;
   String? get activePasskeyHint => _activePasskeyHint;
+  String? get activeVerifiedPasskey => _activeVerifiedPasskey;
   DateTime? get activeSessionExpiresAt => _activeSessionExpiresAt;
   Set<String> get activeSessionMinerals =>
       Set<String>.unmodifiable(_activeSessionMinerals);
@@ -173,6 +185,7 @@ class MineralAccessService {
             : null;
         if (_activeSessionToken == null) {
           _activePasskeyHint = null;
+          _activeVerifiedPasskey = null;
           _activeSessionExpiresAt = null;
         }
       }
@@ -183,6 +196,7 @@ class MineralAccessService {
     _sessionExpiresByMineral.clear();
     _activeSessionToken = null;
     _activePasskeyHint = null;
+    _activeVerifiedPasskey = null;
     _activeSessionExpiresAt = null;
     _activeSessionMinerals = {};
     unawaited(_persistSessions());
@@ -1262,6 +1276,7 @@ class MineralAccessService {
           }
           _activeSessionToken = token;
           _activePasskeyHint = hint;
+          _activeVerifiedPasskey = cleanKey;
           _activeSessionExpiresAt = expiresAt;
           _activeSessionMinerals = _sessionTokensByMineral.keys.toSet();
           await _persistSessions();

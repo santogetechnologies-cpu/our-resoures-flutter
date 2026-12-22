@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_app/core/services/mineral_access_service.dart';
 import 'package:flutter_app/features/materials/mineral_location_dialogs.dart';
@@ -385,6 +386,114 @@ void main() {
         expect(approvedText.style?.color, const Color(0xFF15803D)); // Green
         expect(rejectedText.style?.color, const Color(0xFFB91C1C)); // Red
         expect(revokedText.style?.color, const Color(0xFF475569)); // Grey
+      },
+    );
+
+    test(
+      'MineralAccessService.isValidPasskeyFormat validates real passkeys and blocks empty/invalid ones',
+      () {
+        expect(
+          MineralAccessService.isValidPasskeyFormat('ALM-9826-SW56-KPGU'),
+          isTrue,
+        );
+        expect(
+          MineralAccessService.isValidPasskeyFormat(' alm-9826-sw56-kpgu '),
+          isTrue,
+        );
+        expect(MineralAccessService.isValidPasskeyFormat(''), isFalse);
+        expect(MineralAccessService.isValidPasskeyFormat('   '), isFalse);
+        expect(MineralAccessService.isValidPasskeyFormat('abc'), isFalse);
+        expect(
+          MineralAccessService.isValidPasskeyFormat('ALM-XXXX-XXXX-XXXX'),
+          isFalse,
+        );
+        expect(
+          MineralAccessService.isValidPasskeyFormat('not a passkey!'),
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'Copy Passkey button validates input, copies exact passkey, shows Copied! and success message',
+      (WidgetTester tester) async {
+        String? clipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (MethodCall call) async {
+            if (call.method == 'Clipboard.setData') {
+              final args = Map<String, dynamic>.from(call.arguments as Map);
+              clipboardText = args['text']?.toString();
+            } else if (call.method == 'Clipboard.getData') {
+              return <String, dynamic>{'text': clipboardText};
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: Scaffold(
+              body: MineralAccessGateDialog(
+                mineralKey: 'Gold',
+                mineralDisplayName: 'الذهب (Gold)',
+                initialGate: MineralAccessGateResult(
+                  authorized: false,
+                  status: 'PasskeyRequired',
+                  mineralKey: 'Gold',
+                  passkeyRequired: true,
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Copy Passkey'), findsOneWidget);
+
+        // 1. Prevent copying empty passkey
+        await tester.tap(find.text('Copy Passkey'));
+        await tester.pump();
+        expect(clipboardText, isNull);
+        expect(find.text('Copied!'), findsNothing);
+        expect(
+          find.text('Please enter a passkey before copying.'),
+          findsOneWidget,
+        );
+
+        // 2. Prevent copying invalid passkey
+        await tester.enterText(find.byType(TextField), 'bad');
+        await tester.pump();
+        await tester.tap(find.text('Copy Passkey'));
+        await tester.pump();
+        expect(clipboardText, isNull);
+        expect(find.text('Copied!'), findsNothing);
+        expect(
+          find.text(
+            'Invalid passkey format. Expected format: ALM-XXXX-XXXX-XXXX.',
+          ),
+          findsOneWidget,
+        );
+
+        // 3. Copy exact approved passkey and verify Copied! + success message
+        const emailPasskey = 'ALM-9826-SW56-KPGU';
+        await tester.enterText(find.byType(TextField), emailPasskey);
+        await tester.pump();
+        await tester.tap(find.text('Copy Passkey'));
+        await tester.pump();
+
+        expect(clipboardText, emailPasskey);
+        expect(find.text('Copied!'), findsOneWidget);
+        expect(find.text('Passkey copied successfully!'), findsOneWidget);
+
+        // Allow 3-second temporary button state timer to settle cleanly
+        await tester.pump(const Duration(seconds: 3));
+        expect(find.text('Copy Passkey'), findsOneWidget);
       },
     );
   });
