@@ -203,7 +203,7 @@ export function buildMineralApprovedPasskeyEmail(input: {
   passkey: string;
   expiresAt: string;
   adminNote?: string | null;
-}): { subject: string; html: string } {
+}): { subject: string; html: string; text: string } {
   const minerals =
     input.approvedMinerals.length > 0
       ? input.approvedMinerals
@@ -212,10 +212,37 @@ export function buildMineralApprovedPasskeyEmail(input: {
     ? `<p style="margin:12px 0 0 0; font-size:13px; color:#5D4E42; background-color:#FAF7F2; border-left:3px solid #C59965; padding:10px 12px; border-radius:6px;"><strong>Administration Note:</strong> ${esc(input.adminNote)}</p>`
     : "";
 
+  const text = [
+    `AL-AMRI GEO PLATFORM — Mineral & Geospatial Portal`,
+    ``,
+    `Dear ${input.customerName},`,
+    ``,
+    `Your mineral access request has been approved.`,
+    `Your unique mineral access verification code (passkey) is:`,
+    ``,
+    `${input.passkey}`,
+    ``,
+    `Valid until: ${input.expiresAt} (bound to first activated device)`,
+    ``,
+    `Approved Minerals (${minerals.length}):`,
+    ...minerals.map((m) => `- ${m}`),
+    ``,
+    `Request Reference ID: ${input.requestId}`,
+    ...(input.adminNote?.trim()
+      ? [`Administration Note: ${input.adminNote.trim()}`]
+      : []),
+    ``,
+    `How to access your minerals:`,
+    `1. Open the AL-AMRI Mineral & Geospatial Portal: ${PLATFORM_URL}`,
+    `2. Open the Minerals section and select any approved mineral marker.`,
+    `3. Choose Enter Passkey, paste or enter the code above, and click Verify & Continue.`,
+  ].join("\n");
+
   return {
     subject: "Your Mineral Access Approved — AL-AMRI GEO PLATFORM",
+    text,
     html: wrapEmailLayout({
-      preheader: `Dear ${input.customerName}, your mineral access request (${input.requestId}) has been approved. Use your unique passkey to unlock all ${minerals.length} approved minerals.`,
+      preheader: `Your mineral access passkey code is ${input.passkey}. Approved for ${minerals.length} ${minerals.length === 1 ? "mineral" : "minerals"} (${input.requestId}).`,
       badgeText: "Access Approved — One Passkey Issued",
       badgeColor: "#15803D",
       badgeBg: "#ECFDF5",
@@ -227,21 +254,18 @@ export function buildMineralApprovedPasskeyEmail(input: {
           Dear <strong>${esc(input.customerName)}</strong>,
         </p>
         <p style="margin:0 0 14px 0; color:#3F3329;">
-          Your mineral access request has been successfully reviewed and approved by the AL-AMRI administration team.
+          Your mineral access request has been reviewed and approved by the AL-AMRI administration team. Use your unique verification passkey code below to unlock all approved minerals:
         </p>
 
-        ${renderMineralsListHtml(minerals, "Your Approved Minerals")}
-
-        <!-- Secure Passkey Box -->
+        <!-- Standalone Passkey Code Container -->
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background: linear-gradient(135deg, #FAF6EE 0%, #F4E6CE 100%); background-color:#FAF6EE; border:2px dashed #C59965; border-radius:16px; margin:20px 0;">
           <tr>
             <td style="padding:24px 20px; text-align:center;">
-              <div style="font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700; color:#7F4D2C; margin-bottom:12px;">
+              <div style="font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700; color:#7F4D2C; margin-bottom:14px;">
                 YOUR UNIQUE MINERAL ACCESS PASSKEY
               </div>
-              <div style="margin:4px auto 14px auto; text-align:center;">
-                <span style="display:inline-block; vertical-align:middle; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:10px; padding:11px 18px; margin:4px 4px; font-family: 'Courier New', Courier, monospace; font-size:22px; font-weight:700; letter-spacing:2.5px; color:#1F1916; white-space:nowrap; user-select:all; -webkit-user-select:all; -moz-user-select:all; -ms-user-select:all; -webkit-touch-callout:default; cursor:text;">${esc(input.passkey)}</span>
-                <span style="display:inline-block; vertical-align:middle; background-color:#FFFDF9; border:1.5px solid #C59965; border-radius:10px; padding:11px 14px; margin:4px 4px; font-size:13px; font-weight:700; color:#5D361D; white-space:nowrap;">Copy &#128203;</span>
+              <div style="display:inline-block; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:12px; padding:16px 26px; margin:0 auto 14px auto;">
+                <span style="font-family: 'Courier New', Courier, monospace; font-size:25px; font-weight:700; letter-spacing:3px; color:#1F1916; white-space:nowrap; user-select:all; -webkit-user-select:all; -moz-user-select:all; -ms-user-select:all; -webkit-touch-callout:default; cursor:text;">${esc(input.passkey)}</span>
               </div>
               <div style="font-size:12px; color:#63584F;">
                 Valid until: <strong>${esc(input.expiresAt)}</strong> &bull; Bound to first activated device
@@ -249,6 +273,8 @@ export function buildMineralApprovedPasskeyEmail(input: {
             </td>
           </tr>
         </table>
+
+        ${renderMineralsListHtml(minerals, "Your Approved Minerals")}
 
         ${detailsTable([
           { label: "Request Reference ID", value: input.requestId },

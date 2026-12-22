@@ -114,6 +114,7 @@ async function sendAndLogEmail(params: {
   to: string[];
   subject: string;
   html: string;
+  text?: string;
   relatedUserId?: string | null;
   relatedRequestId?: string | null;
   forceRetry?: boolean;
@@ -197,6 +198,7 @@ async function sendAndLogEmail(params: {
         to: cleanTo,
         subject: params.subject,
         html: params.html,
+        ...(params.text ? { text: params.text } : {}),
       }),
     });
 
@@ -644,6 +646,7 @@ Deno.serve(async (req: Request) => {
       to: [customerEmail],
       subject: tpl.subject,
       html: tpl.html,
+      text: tpl.text,
       relatedUserId: approveResult.customer_id ? String(approveResult.customer_id) : null,
       relatedRequestId: requestId,
     });
