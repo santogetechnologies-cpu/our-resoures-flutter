@@ -16,21 +16,32 @@ const FROM_EMAIL = "Al-Amri Geo Platform <noreply@webapp.alamrigeo.com>";
 const DEFAULT_ADMIN_FALLBACK_EMAIL = "alamri.geo@gmail.com";
 
 const MINERAL_LABELS: Record<string, string> = {
-  Gold: "الذهب (Gold)",
-  Limestone: "الحجر الجيري (Limestone)",
-  Zinc: "الزنك (Zinc)",
-  Copper: "النحاس (Copper)",
-  Marble: "الرخام (Marble)",
-  Bauxite: "البوكسيت (Bauxite)",
-  Phosphate: "الفوسفات (Phosphate)",
-  Sandstone: "الحجر الرملي (Sandstone)",
-  SilicaSand: "رمل السيليكا (Silica Sand)",
-  Aluminium: "الألومنيوم (Aluminum)",
-  Uranium: "اليورانيوم (Uranium)",
+  Gold: "Gold (الذهب)",
+  Limestone: "Limestone (الحجر الجيري)",
+  Zinc: "Zinc (الزنك)",
+  Copper: "Copper (النحاس)",
+  Marble: "Marble (الرخام)",
+  Bauxite: "Bauxite (البوكسيت)",
+  Phosphate: "Phosphate (الفوسفات)",
+  Sandstone: "Sandstone (الحجر الرملي)",
+  SilicaSand: "Silica Sand (رمل السيليكا)",
+  Aluminium: "Aluminum (الألومنيوم)",
+  Uranium: "Uranium (اليورانيوم)",
 };
 
 function mineralLabel(key: string): string {
   return MINERAL_LABELS[key] ?? key;
+}
+
+function extractRequestMinerals(row: Record<string, unknown>): string[] {
+  const arr = Array.isArray(row.requested_minerals)
+    ? row.requested_minerals.map((x) => String(x).trim()).filter(Boolean)
+    : [];
+  if (arr.length > 0) {
+    return Array.from(new Set(arr));
+  }
+  const single = String(row.mineral_key ?? "").trim();
+  return single ? [single] : [];
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -278,7 +289,7 @@ async function notifyAdminForRequestIds(params: {
   const { data: reqRows, error: reqErr } = await params.supabaseAdmin
     .from("mineral_location_access_requests")
     .select(
-      "id, user_name, user_email, mobile_number, mineral_key, location_name, region, request_notes, requested_at, status"
+      "id, user_name, user_email, mobile_number, mineral_key, requested_minerals, location_name, region, request_notes, requested_at, status"
     )
     .in("id", params.requestIds);
 
@@ -304,7 +315,11 @@ async function notifyAdminForRequestIds(params: {
   const batchDigest = await sha256Hex(sortedIds);
 
   const uniqueMinerals = Array.from(
-    new Set(pendingRows.map((r) => mineralLabel(String(r.mineral_key))))
+    new Set(
+      pendingRows.flatMap((r) =>
+        extractRequestMinerals(r as Record<string, unknown>).map(mineralLabel)
+      )
+    )
   );
   const uniqueLocations = Array.from(
     new Set(
@@ -321,6 +336,7 @@ async function notifyAdminForRequestIds(params: {
     customerEmail: String(first.user_email ?? ""),
     phoneNumber: String(first.mobile_number ?? ""),
     requestedAt: formatDateReadable(first.requested_at),
+    mineralsList: uniqueMinerals,
     mineralsSummary: uniqueMinerals.join(", "),
     locationsSummary: uniqueLocations.join(" | "),
     notes: first.request_notes ? String(first.request_notes) : null,
@@ -508,11 +524,12 @@ Deno.serve(async (req: Request) => {
   // 3. Admin Approves 11 Minerals Access Request -> Generate Passkey + Email
   // ---------------------------------------------------------------------------
   if (action === "admin_approve_mineral_request") {
-    const rawIds = Array.isArray(payload.request_ids)
-      ? payload.request_ids.map((x) => String(x).trim()).filter(Boolean)
-      : payload.request_id
-      ? [String(payload.request_id).trim()]
-      : [];
+    const requestId =
+      typeof payload.request_id === "string" && payload.request_id.trim()
+        ? payload.request_id.trim()
+        : Array.isArray(payload.request_ids) && payload.request_ids.length > 0
+        ? String(payload.request_ids[0]).trim()
+        : "";
     const expiresInDays = Number(payload.expires_in_days ?? 30);
     const customExpiresAt =
       typeof payload.expires_at === "string" && payload.expires_at.trim()
@@ -521,12 +538,12 @@ Deno.serve(async (req: Request) => {
     const adminResponse =
       typeof payload.admin_response === "string" && payload.admin_response.trim()
         ? payload.admin_response.trim()
-        : "Mineral coordinate access approved. Enter the emailed passkey to unlock protected coordinates.";
+        : "Mineral coordinate access approved. Enter the emailed passkey once to unlock all approved minerals.";
     const forceReissue = payload.force_reissue === true;
 
-    if (rawIds.length === 0) {
+    if (!requestId) {
       return jsonResponse(
-        { success: false, message: "request_id or request_ids is required." },
+        { success: false, message: "request_id is required." },
         400
       );
     }
@@ -547,193 +564,75 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const { data: reqRows, error: reqErr } = await supabaseAdmin
-      .from("mineral_location_access_requests")
-      .select("*")
-      .in("id", rawIds);
-
-    if (reqErr || !reqRows || reqRows.length === 0) {
-      return jsonResponse(
-        { success: false, message: "11 Minerals access request(s) not found." },
-        404
-      );
-    }
-
-    // Batch approvals must belong to a single customer email address
-    const distinctEmails = Array.from(
-      new Set(
-        reqRows.map((r) => String(r.user_email ?? "").trim().toLowerCase())
-      )
-    ).filter(Boolean);
-    if (distinctEmails.length !== 1) {
-      return jsonResponse(
-        { success: false, message: "Batch approval must belong to a single customer email." },
-        400
-      );
-    }
-    if (reqRows.some((r) => r.user_id && r.user_id === caller.id)) {
-      return jsonResponse(
-        { success: false, message: "Admins cannot approve their own requests." },
-        400
-      );
-    }
-
-    const pendingOrEligible = forceReissue
-      ? reqRows
-      : reqRows.filter((r) => r.status !== "Approved" || !r.passkey_id);
-
-    if (pendingOrEligible.length === 0) {
-      return jsonResponse({
-        success: true,
-        already_approved: true,
-        duplicate_prevented: true,
-        email_sent: true,
-        message:
-          "Request(s) are already approved with an active passkey. Duplicate email prevented.",
-      });
-    }
-
-    const targetIds = pendingOrEligible.map((r) => String(r.id));
-    const first = pendingOrEligible[0];
-    const customerEmail = String(first.user_email ?? "").trim();
-    const customerName = String(first.user_name ?? "Customer").trim();
-    const nowIso = new Date().toISOString();
-
     const plainPasskey = generateSecurePasskey();
     const normalizedKey = plainPasskey.toUpperCase().trim();
     const passkeyHash = await sha256Hex(`alamri_mineral_pk_v1:${normalizedKey}`);
     const passkeyHint = `••••-${normalizedKey.slice(-4)}`;
 
-    // Revoke any previous active passkeys & sessions linked to these requests
-    const prevPasskeyIds = pendingOrEligible
-      .map((r) => r.passkey_id)
-      .filter((id): id is string => Boolean(id));
-    if (prevPasskeyIds.length > 0) {
-      await supabaseAdmin
-        .from("mineral_passkeys")
-        .update({
-          status: "Revoked",
-          revoked_at: nowIso,
-          revoked_by: caller.id,
-          revoke_reason: "Superseded by newly issued passkey",
-        })
-        .in("id", prevPasskeyIds)
-        .eq("status", "Active");
-
-      await supabaseAdmin
-        .from("mineral_access_sessions")
-        .update({ revoked_at: nowIso })
-        .in("passkey_id", prevPasskeyIds)
-        .is("revoked_at", null);
-    }
-
-    const uniqueMineralKeys = Array.from(
-      new Set(pendingOrEligible.map((r) => String(r.mineral_key)))
+    const { data: approveData, error: approveErr } = await supabaseAdmin.rpc(
+      "admin_approve_combined_location_request",
+      {
+        p_request_id: requestId,
+        p_passkey_hash: passkeyHash,
+        p_passkey_hint: passkeyHint,
+        p_expires_at: expiresAtDate.toISOString(),
+        p_admin_id: caller.id,
+        p_admin_response: adminResponse,
+        p_force_reissue: forceReissue,
+      }
     );
 
-    const { data: insertedPk, error: pkErr } = await supabaseAdmin
-      .from("mineral_passkeys")
-      .insert({
-        request_id: null,
-        location_request_id: first.id,
-        user_id: first.user_id ?? null,
-        mineral_key: uniqueMineralKeys[0],
-        customer_email: customerEmail,
-        passkey_hash: passkeyHash,
-        passkey_hint: passkeyHint,
-        status: "Active",
-        issued_by: caller.id,
-        issued_at: nowIso,
-        expires_at: expiresAtDate.toISOString(),
-      })
-      .select("id, passkey_hint, expires_at")
-      .single();
-
-    if (pkErr || !insertedPk) {
+    if (approveErr || !approveData) {
       return jsonResponse(
-        { success: false, message: `Failed to store passkey: ${pkErr?.message}` },
+        {
+          success: false,
+          message: approveErr?.message ?? "Failed to approve mineral access request.",
+        },
         500
       );
     }
 
-    await supabaseAdmin.from("mineral_passkey_minerals").insert(
-      uniqueMineralKeys.map((mk) => ({
-        passkey_id: insertedPk.id,
-        mineral_key: mk,
-      }))
-    );
-
-    const { error: updErr } = await supabaseAdmin
-      .from("mineral_location_access_requests")
-      .update({
-        status: "Approved",
-        reviewed_at: nowIso,
-        reviewed_by: caller.id,
-        admin_response: adminResponse,
-        requires_passkey: true,
-        passkey_id: insertedPk.id,
-        passkey_verified_at: null,
-      })
-      .in("id", targetIds);
-
-    if (updErr) {
-      return jsonResponse(
-        { success: false, message: `Failed to update request status: ${updErr.message}` },
-        500
-      );
+    const approveResult = approveData as Record<string, unknown>;
+    if (approveResult.success !== true) {
+      return jsonResponse(approveResult, 400);
     }
 
-    const logRows = pendingOrEligible.flatMap((r) => [
-      {
-        request_id: r.id,
-        user_id: r.user_id ?? null,
-        user_name: r.user_name,
-        user_email: r.user_email,
-        mineral_key: r.mineral_key,
-        location_key: r.location_key,
-        action: "APPROVED",
-        actor_id: caller.id,
-        details: {
-          admin_response: adminResponse,
-          passkey_id: insertedPk.id,
-          passkey_hint: passkeyHint,
-          expires_at: expiresAtDate.toISOString(),
-        },
-      },
-      {
-        request_id: r.id,
-        user_id: r.user_id ?? null,
-        user_name: r.user_name,
-        user_email: r.user_email,
-        mineral_key: r.mineral_key,
-        location_key: r.location_key,
-        action: "PASSKEY_GENERATED",
-        actor_id: caller.id,
-        details: {
-          passkey_id: insertedPk.id,
-          passkey_hint: passkeyHint,
-          expires_at: expiresAtDate.toISOString(),
-        },
-      },
-    ]);
-    await supabaseAdmin.from("mineral_location_access_logs").insert(logRows);
+    if (approveResult.already_approved === true) {
+      return jsonResponse({
+        success: true,
+        already_approved: true,
+        duplicate_prevented: true,
+        email_sent: true,
+        passkey_hint: approveResult.passkey_hint,
+        expires_at: approveResult.expires_at,
+        message:
+          String(
+            approveResult.message ??
+              "Request is already approved with an active passkey. Duplicate email prevented."
+          ),
+      });
+    }
 
-    const mineralsSummary = uniqueMineralKeys.map(mineralLabel).join(", ");
-    const locationsSummary = Array.from(
-      new Set(
-        pendingOrEligible.map((r) =>
-          r.region ? `${r.location_name} (${r.region})` : String(r.location_name)
-        )
-      )
-    ).join(" | ");
+    const customerEmail = String(approveResult.customer_email ?? "").trim();
+    const customerName = String(approveResult.customer_name ?? "Customer").trim();
+    const approvedKeys = Array.isArray(approveResult.requested_minerals)
+      ? approveResult.requested_minerals.map((x) => String(x).trim()).filter(Boolean)
+      : [];
+    const approvedMineralsLabels = approvedKeys.map(mineralLabel);
+    const mineralsSummary = approvedMineralsLabels.join(", ");
+    const locName = String(approveResult.location_name ?? "").trim();
+    const locRegion = String(approveResult.region ?? "").trim();
+    const locationsSummary = locRegion ? `${locName} (${locRegion})` : locName;
+    const passkeyId = String(approveResult.passkey_id ?? "");
 
     const tpl = buildMineralApprovedPasskeyEmail({
       customerName,
-      requestId: String(first.id),
+      requestId,
+      approvedMinerals: approvedMineralsLabels,
       mineralsSummary,
       locationsSummary,
       passkey: plainPasskey,
-      expiresAt: formatDateReadable(expiresAtDate),
+      expiresAt: formatDateReadable(String(approveResult.expires_at ?? expiresAtDate.toISOString())),
       adminNote: adminResponse,
     });
 
@@ -741,20 +640,21 @@ Deno.serve(async (req: Request) => {
       supabaseAdmin,
       resendApiKey,
       eventType: "MINERAL_REQUEST_APPROVED_PASSKEY",
-      idempotencyKey: `mineral_approved_pk:${insertedPk.id}`,
+      idempotencyKey: `mineral_approved_pk:${passkeyId}`,
       to: [customerEmail],
       subject: tpl.subject,
       html: tpl.html,
-      relatedUserId: first.user_id ?? null,
-      relatedRequestId: first.id,
+      relatedUserId: approveResult.customer_id ? String(approveResult.customer_id) : null,
+      relatedRequestId: requestId,
     });
 
     // NEVER return plainPasskey or passkeyHash in API response!
     return jsonResponse({
       success: true,
-      approved_count: targetIds.length,
-      passkey_hint: insertedPk.passkey_hint,
-      expires_at: insertedPk.expires_at,
+      approved_count: approvedKeys.length || 1,
+      requested_minerals: approvedKeys,
+      passkey_hint: String(approveResult.passkey_hint ?? passkeyHint),
+      expires_at: String(approveResult.expires_at ?? expiresAtDate.toISOString()),
       ...emailRes,
     });
   }
@@ -836,23 +736,33 @@ Deno.serve(async (req: Request) => {
       })
       .eq("id", requestId);
 
+    const reqMinerals = extractRequestMinerals(reqRow as Record<string, unknown>);
+    const reqMineralsLabels = reqMinerals.map(mineralLabel);
+
     await supabaseAdmin.from("mineral_location_access_logs").insert({
       request_id: reqRow.id,
       user_id: reqRow.user_id ?? null,
       user_name: reqRow.user_name,
       user_email: reqRow.user_email,
-      mineral_key: reqRow.mineral_key,
+      mineral_key:
+        reqMinerals.length === 1
+          ? reqMinerals[0]
+          : reqMinerals.join(", "),
       location_key: reqRow.location_key,
       action: newStatus === "Revoked" ? "REVOKED" : "REJECTED",
       actor_id: caller.id,
-      details: { admin_response: adminResponse },
+      details: {
+        admin_response: adminResponse,
+        requested_minerals: reqMinerals,
+      },
     });
 
     const tpl = buildMineralRejectedOrRevokedEmail({
       customerName: reqRow.user_name,
       requestId: String(reqRow.id),
       action: newStatus as "Rejected" | "Revoked",
-      mineralsSummary: mineralLabel(String(reqRow.mineral_key)),
+      mineralsList: reqMineralsLabels,
+      mineralsSummary: reqMineralsLabels.join(", "),
       locationsSummary: reqRow.region
         ? `${reqRow.location_name} (${reqRow.region})`
         : String(reqRow.location_name),

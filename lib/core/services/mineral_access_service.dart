@@ -675,7 +675,7 @@ class MineralAccessService {
       final locReqRows = await _client
           .from('mineral_location_access_requests')
           .select(
-            'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at',
+            'id, user_id, user_name, user_email, mobile_number, mineral_key, requested_minerals, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at, consolidated_into_id',
           )
           .order('requested_at', ascending: false);
 
@@ -697,7 +697,9 @@ class MineralAccessService {
         debugPrint('passkey summary lookup warning: $e');
       }
 
-      locationRequests = locReqRows.map((r) {
+      locationRequests = locReqRows
+          .where((r) => r['consolidated_into_id'] == null)
+          .map((r) {
         final map = Map<String, dynamic>.from(r);
         final pkId = map['passkey_id']?.toString();
         if (pkId != null && passkeySummaryMap.containsKey(pkId)) {
@@ -1096,6 +1098,12 @@ class MineralAccessService {
           'primary_location_key': primaryLocationKey.trim(),
         'notes': cleanNotes,
       });
+      final returnedMinerals =
+          ((data['requested_minerals'] ?? data['created_minerals']) as List<dynamic>?)
+                  ?.map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toList() ??
+              cleanKeys;
       return LocationAccessSubmitResult(
         success: data['success'] == true,
         code: data['code']?.toString() ?? 'UNKNOWN',
@@ -1103,6 +1111,7 @@ class MineralAccessService {
         message: data['message']?.toString() ??
             'Your access request has been submitted successfully. You will receive an email after administrator approval.',
         requestId: data['request_id']?.toString(),
+        requestedMinerals: returnedMinerals,
       );
     } catch (e) {
       try {
@@ -1136,12 +1145,19 @@ class MineralAccessService {
             } catch (_) {}
           }
         }
+        final fallbackMinerals =
+            ((data['requested_minerals'] ?? data['created_minerals']) as List<dynamic>?)
+                    ?.map((e) => e.toString())
+                    .where((e) => e.isNotEmpty)
+                    .toList() ??
+                cleanKeys;
         return LocationAccessSubmitResult(
           success: ok,
           code: data['code']?.toString() ?? 'UNKNOWN',
           status: data['status']?.toString() ?? 'Pending',
           message: data['message']?.toString() ?? '',
           requestId: data['request_id']?.toString(),
+          requestedMinerals: fallbackMinerals,
         );
       } on PostgrestException catch (pe) {
         return LocationAccessSubmitResult(
@@ -1868,6 +1884,7 @@ class LocationAccessSubmitResult {
   final String status;
   final String message;
   final String? requestId;
+  final List<String> requestedMinerals;
 
   const LocationAccessSubmitResult({
     required this.success,
@@ -1875,6 +1892,7 @@ class LocationAccessSubmitResult {
     required this.status,
     required this.message,
     this.requestId,
+    this.requestedMinerals = const [],
   });
 }
 
@@ -1885,6 +1903,7 @@ class LocationAccessRequestRecord {
   final String userEmail;
   final String mobileNumber;
   final String mineralKey;
+  final List<String> requestedMinerals;
   final String locationKey;
   final String locationName;
   final String region;
@@ -1908,6 +1927,7 @@ class LocationAccessRequestRecord {
     required this.userEmail,
     this.mobileNumber = '',
     required this.mineralKey,
+    List<String>? requestedMinerals,
     required this.locationKey,
     required this.locationName,
     required this.region,
@@ -1923,7 +1943,12 @@ class LocationAccessRequestRecord {
     this.passkeyHint,
     this.passkeyStatus,
     this.passkeyExpiresAt,
-  });
+  }) : requestedMinerals = requestedMinerals ?? const [];
+
+  List<String> get effectiveMinerals {
+    if (requestedMinerals.isNotEmpty) return requestedMinerals;
+    return mineralKey.trim().isNotEmpty ? [mineralKey.trim()] : const [];
+  }
 
   bool get needsPasskeyActivation =>
       status == 'Approved' && requiresPasskey && passkeyVerifiedAt == null;
@@ -1932,13 +1957,25 @@ class LocationAccessRequestRecord {
     final pk = json['_passkey'] is Map
         ? Map<String, dynamic>.from(json['_passkey'] as Map)
         : null;
+    final mineralKey = json['mineral_key']?.toString() ?? '';
+    final parsedList = (json['requested_minerals'] as List<dynamic>?)
+            ?.map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList() ??
+        const <String>[];
+    final effectiveList = parsedList.isNotEmpty
+        ? parsedList
+        : (mineralKey.trim().isNotEmpty ? [mineralKey.trim()] : const <String>[]);
+
     return LocationAccessRequestRecord(
       id: json['id']?.toString() ?? '',
       userId: json['user_id']?.toString() ?? '',
       userName: json['user_name']?.toString() ?? '',
       userEmail: json['user_email']?.toString() ?? '',
       mobileNumber: json['mobile_number']?.toString() ?? '',
-      mineralKey: json['mineral_key']?.toString() ?? '',
+      mineralKey: mineralKey,
+      requestedMinerals: effectiveList,
       locationKey: json['location_key']?.toString() ?? '',
       locationName: json['location_name']?.toString() ?? '',
       region: json['region']?.toString() ?? '',

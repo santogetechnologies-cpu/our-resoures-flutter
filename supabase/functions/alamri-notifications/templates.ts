@@ -1,8 +1,9 @@
 // Responsive HTML Email Templates for Al-Amri Geo Platform (Resend)
-// Clean white background, bronze/gold corporate identity, responsive layout.
+// Clean white/cream background, bronze/gold corporate identity, responsive layout.
 
 export const PLATFORM_URL = "https://webapp.alamrigeo.com";
 export const ADMIN_URL = "https://webapp.alamrigeo.com/admin";
+export const SUPPORT_EMAIL = "support@alamrigeo.com";
 
 function esc(value: string | null | undefined): string {
   return (value ?? "")
@@ -92,10 +93,11 @@ function wrapEmailLayout(params: {
           ${ctaBlock}
           <!-- Footer -->
           <tr>
-            <td style="background-color:#FAF7F2; border-top:1px solid #E7DFD3; padding: 18px 32px; font-size:12px; line-height:1.5; color:#8E8276; text-align:center;">
-              Al-Amri Interactive Platform for Earth Sciences &amp; Natural Wealth<br/>
-              <a href="${PLATFORM_URL}" style="color:#7F4D2C; text-decoration:none; font-weight:600;">${PLATFORM_URL}</a>
-              &bull; Automated security notification — please do not reply directly.
+            <td style="background-color:#FAF7F2; border-top:1px solid #E7DFD3; padding: 18px 32px; font-size:12px; line-height:1.6; color:#8E8276; text-align:center;">
+              <strong style="color:#5D361D;">AL-AMRI GEO PLATFORM</strong> &bull; Mineral &amp; Geospatial Administration Team<br/>
+              Portal: <a href="${PLATFORM_URL}" style="color:#7F4D2C; text-decoration:none; font-weight:600;">${PLATFORM_URL}</a>
+              &bull; Support: <a href="mailto:${SUPPORT_EMAIL}" style="color:#7F4D2C; text-decoration:none; font-weight:600;">${SUPPORT_EMAIL}</a><br/>
+              Automated security notification — please keep your unique passkey confidential.
             </td>
           </tr>
         </table>
@@ -120,118 +122,159 @@ function detailsTable(rows: Array<{ label: string; value: string }>): string {
       </tr>`
     )
     .join("");
-  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FAF7F2; border:1px solid #E7DFD3; border-radius:10px; border-collapse:collapse; margin-top:10px;">
+  return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#FAF7F2; border:1px solid #E7DFD3; border-radius:10px; border-collapse:collapse; margin-top:12px;">
     ${trs}
   </table>`;
 }
 
-// Email 1: New 11 Minerals Access Request -> Admin
+function renderMineralsListHtml(minerals: string[], heading: string): string {
+  const items = minerals
+    .map(
+      (m) => `
+      <tr>
+        <td style="padding:7px 12px; border-bottom:1px solid #EFE8DC; font-size:13.5px; color:#2D1A10; font-weight:600;">
+          <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background-color:#C59965; margin-right:10px; vertical-align:middle;"></span>
+          ${esc(m)}
+        </td>
+      </tr>`
+    )
+    .join("");
+
+  return `
+  <div style="margin:14px 0; background-color:#FAF7F2; border:1px solid #E5DBCA; border-radius:12px; overflow:hidden;">
+    <div style="padding:10px 14px; background-color:#F3E9D8; border-bottom:1px solid #E5DBCA; font-size:12.5px; font-weight:700; color:#5D361D; letter-spacing:0.3px;">
+      ${esc(heading)} (${minerals.length})
+    </div>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;">
+      ${items}
+    </table>
+  </div>`;
+}
+
+// Email 1: New Combined Mineral Access Request -> Admin
 export function buildMineralRequestAdminEmail(input: {
   requestId: string;
   customerName: string;
   customerEmail: string;
   phoneNumber: string;
   requestedAt: string;
+  mineralsList: string[];
   mineralsSummary: string;
   locationsSummary: string;
   notes?: string | null;
 }): { subject: string; html: string } {
   const reviewUrl = `${ADMIN_URL}?section=requests&requestId=${encodeURIComponent(input.requestId)}`;
   return {
-    subject: `New Mineral Access Request: ${input.mineralsSummary}`,
+    subject: `New Mineral Access Request (${input.mineralsList.length}): ${input.customerName} — AL-AMRI GEO PLATFORM`,
     html: wrapEmailLayout({
       preheader: `${input.customerName} (${input.customerEmail}) submitted a mineral access request for ${input.mineralsSummary}.`,
       badgeText: "Pending Admin Review",
       badgeColor: "#C2410C",
       badgeBg: "#FFF7ED",
       badgeBorder: "#FDBA74",
-      title: input.mineralsSummary,
-      subtitle:
-        `A visitor submitted an access request for protected ${input.mineralsSummary} geographical coordinates. Review their details in the Admin Dashboard to approve and issue a passkey, or reject.`,
-      bodyHtml:
-        detailsTable([
-          { label: "Request ID", value: input.requestId },
-          { label: "Customer Full Name", value: input.customerName },
-          { label: "Phone Number", value: input.phoneNumber || "Not provided" },
+      title: "New Mineral Access Request",
+      subtitle: `${input.customerName} requested coordinate access for ${input.mineralsList.length} strategic ${input.mineralsList.length === 1 ? "mineral" : "minerals"}. One approval will issue one passkey for the entire request.`,
+      bodyHtml: `
+        ${renderMineralsListHtml(input.mineralsList, "Requested Minerals")}
+        ${detailsTable([
+          { label: "Request Reference ID", value: input.requestId },
+          { label: "Customer Name", value: input.customerName },
           { label: "Email Address", value: input.customerEmail },
-          { label: "Request Date & Time", value: input.requestedAt },
-          { label: "Request Type", value: "Mineral Coordinate Access" },
-          { label: "Requested Mineral(s)", value: input.mineralsSummary },
-          { label: "Location(s)", value: input.locationsSummary },
+          { label: "Phone Number", value: input.phoneNumber || "Not provided" },
+          { label: "Submitted At", value: input.requestedAt },
           ...(input.notes && input.notes.trim()
-            ? [{ label: "Notes", value: input.notes.trim() }]
+            ? [{ label: "Purpose / Note", value: input.notes.trim() }]
             : []),
-        ]),
-      ctaLabel: "Review in Admin Dashboard",
+        ])}
+      `,
+      ctaLabel: "Review & Approve in Admin Dashboard",
       ctaUrl: reviewUrl,
     }),
   };
 }
 
-// Email 2: Access Approved -> Customer (with unique passkey, NO customer login needed)
+// Email 2: Access Approved -> Customer (ONE unique passkey for ALL approved minerals)
 export function buildMineralApprovedPasskeyEmail(input: {
   customerName: string;
   requestId: string;
+  approvedMinerals: string[];
   mineralsSummary: string;
   locationsSummary: string;
   passkey: string;
   expiresAt: string;
   adminNote?: string | null;
 }): { subject: string; html: string } {
+  const minerals =
+    input.approvedMinerals.length > 0
+      ? input.approvedMinerals
+      : [input.mineralsSummary];
   const noteBlock = input.adminNote?.trim()
-    ? `<p style="margin:12px 0 0 0; font-size:13px; color:#475569;"><strong>Administrator Note:</strong> ${esc(input.adminNote)}</p>`
+    ? `<p style="margin:12px 0 0 0; font-size:13px; color:#5D4E42; background-color:#FAF7F2; border-left:3px solid #C59965; padding:10px 12px; border-radius:6px;"><strong>Administration Note:</strong> ${esc(input.adminNote)}</p>`
     : "";
 
   return {
-    subject: `Your ${input.mineralsSummary} Access Has Been Approved`,
+    subject: "Your Mineral Access Approved — AL-AMRI GEO PLATFORM",
     html: wrapEmailLayout({
-      preheader:
-        `Your access request for ${input.mineralsSummary} has been approved. Enter the secure passkey inside the Minerals portal to unlock coordinates.`,
-      badgeText: "Access Approved — Passkey Issued",
+      preheader: `Dear ${input.customerName}, your mineral access request (${input.requestId}) has been approved. Use your unique passkey to unlock all ${minerals.length} approved minerals.`,
+      badgeText: "Access Approved — One Passkey Issued",
       badgeColor: "#15803D",
       badgeBg: "#ECFDF5",
       badgeBorder: "#A7F3D0",
-      title: input.mineralsSummary,
-      subtitle: `Hello ${input.customerName}, your request (${input.requestId}) for protected ${input.mineralsSummary} coordinates has been approved.`,
+      title: "Mineral Access Request Approved",
+      subtitle: "AL-AMRI GEO PLATFORM — Mineral & Geospatial Portal",
       bodyHtml: `
-        <p style="margin:0 0 14px 0;">
-          No account or password is required. Simply enter your unique passkey below inside the Minerals section to unlock authorized mineral map markers and exact Latitude &amp; Longitude coordinates.
+        <p style="margin:0 0 12px 0; font-size:14.5px; color:#1F1916;">
+          Dear <strong>${esc(input.customerName)}</strong>,
+        </p>
+        <p style="margin:0 0 14px 0; color:#3F3329;">
+          Your mineral access request has been successfully reviewed and approved by the AL-AMRI administration team.
         </p>
 
+        ${renderMineralsListHtml(minerals, "Your Approved Minerals")}
+
         <!-- Secure Passkey Box -->
-        <div style="background-color:#FAF6EE; border:2px dashed #C59965; border-radius:12px; padding:18px 20px; text-align:center; margin:16px 0;">
-          <div style="font-size:11px; letter-spacing:1.2px; text-transform:uppercase; font-weight:700; color:#7F4D2C;">
-            YOUR UNIQUE ACCESS PASSKEY
+        <div style="background: linear-gradient(135deg, #FAF6EE 0%, #F5E9D6 100%); background-color:#FAF6EE; border:2px dashed #C59965; border-radius:14px; padding:20px; text-align:center; margin:18px 0;">
+          <div style="font-size:11px; letter-spacing:1.3px; text-transform:uppercase; font-weight:700; color:#7F4D2C;">
+            YOUR UNIQUE MINERAL ACCESS PASSKEY
           </div>
-          <div style="font-family: 'Courier New', Courier, monospace; font-size:24px; font-weight:700; letter-spacing:2.5px; color:#1F1916; margin:8px 0;">
+          <div style="font-family: 'Courier New', Courier, monospace; font-size:24px; font-weight:700; letter-spacing:2.5px; color:#1F1916; margin:10px 0;">
             ${esc(input.passkey)}
           </div>
           <div style="font-size:12px; color:#63584F;">
-            Valid until: <strong>${esc(input.expiresAt)}</strong>
+            Valid until: <strong>${esc(input.expiresAt)}</strong> &bull; Bound to first activated device
           </div>
         </div>
 
         ${detailsTable([
-          { label: "Request ID", value: input.requestId },
-          { label: "Approved Mineral(s)", value: input.mineralsSummary },
-          { label: "Location(s)", value: input.locationsSummary },
+          { label: "Request Reference ID", value: input.requestId },
+          { label: "Total Approved Minerals", value: `${minerals.length}` },
           { label: "Passkey Expiry", value: input.expiresAt },
         ])}
         ${noteBlock}
 
-        <div style="margin-top:18px; padding:14px 16px; background-color:#FFFFFF; border:1px solid #E5DBCA; border-radius:10px;">
-          <div style="font-weight:700; font-size:13.5px; color:#2D241C; margin-bottom:6px;">
-            How to Access Your Approved Mineral Locations:
+        <div style="margin-top:18px; padding:16px 18px; background-color:#FFFFFF; border:1px solid #E5DBCA; border-radius:12px;">
+          <div style="font-weight:700; font-size:13.5px; color:#2D241C; margin-bottom:8px;">
+            How to access your minerals:
           </div>
-          <ol style="margin:0; padding-left:18px; font-size:13px; color:#4B3D30; line-height:1.6;">
-            <li>Open the platform at <a href="${PLATFORM_URL}" style="color:#7F4D2C;">${PLATFORM_URL}</a> and navigate to <strong>المعادن والثروات التعدينية</strong> (Minerals).</li>
-            <li>Select <strong>${esc(input.mineralsSummary)}</strong> and click a map location marker to open the secure passkey prompt.</li>
-            <li>Enter the access passkey above and click <strong>Verify &amp; Continue</strong>.</li>
-            <li>Authorized mineral locations and exact Latitude &amp; Longitude coordinates will unlock until passkey expiry.</li>
+          <ol style="margin:0; padding-left:18px; font-size:13px; color:#4B3D30; line-height:1.7;">
+            <li>Open the <strong>AL-AMRI Mineral &amp; Geospatial Portal</strong> at <a href="${PLATFORM_URL}" style="color:#7F4D2C; font-weight:600;">${PLATFORM_URL}</a>.</li>
+            <li>Navigate to the <strong>Minerals</strong> section (<strong>المعادن والثروات التعدينية</strong>).</li>
+            <li>Select any approved mineral marker and choose <strong>Enter Passkey</strong>.</li>
+            <li>Enter your unique access passkey shown above and click <strong>Verify &amp; Continue</strong>.</li>
+            <li>All minerals approved under your request will automatically unlock together — you do not need separate passkeys for individual minerals.</li>
           </ol>
         </div>
+
+        <p style="margin:18px 0 4px 0; font-size:13.5px; color:#3F3329;">
+          Thank you for using <strong>AL-AMRI GEO PLATFORM</strong>.
+        </p>
+        <p style="margin:4px 0 0 0; font-size:13px; color:#63584F;">
+          Best regards,<br/>
+          <strong>AL-AMRI GEO PLATFORM</strong><br/>
+          Mineral &amp; Geospatial Administration Team
+        </p>
       `,
-      ctaLabel: "Open Al-Amri Geo Platform",
+      ctaLabel: "Open Mineral & Geospatial Portal",
       ctaUrl: PLATFORM_URL,
     }),
   };
@@ -242,41 +285,45 @@ export function buildMineralRejectedOrRevokedEmail(input: {
   customerName: string;
   requestId: string;
   action: "Rejected" | "Revoked";
+  mineralsList: string[];
   mineralsSummary: string;
   locationsSummary: string;
   reason?: string | null;
   reviewedAt: string;
 }): { subject: string; html: string } {
   const isRevoked = input.action === "Revoked";
+  const minerals =
+    input.mineralsList.length > 0
+      ? input.mineralsList
+      : [input.mineralsSummary];
   return {
     subject: isRevoked
-      ? `Notice: Your ${input.mineralsSummary} Access Has Been Revoked`
-      : `Access Request Update: ${input.mineralsSummary}`,
+      ? "Mineral Access Passkey Revoked — AL-AMRI GEO PLATFORM"
+      : "Mineral Access Request Update — AL-AMRI GEO PLATFORM",
     html: wrapEmailLayout({
       preheader: isRevoked
-        ? `Your access passkey for ${input.mineralsSummary} has been revoked.`
-        : `Update on your ${input.mineralsSummary} access request (${input.action}).`,
+        ? `Your mineral access passkey (${input.requestId}) has been revoked.`
+        : `Update on your mineral access request (${input.requestId}).`,
       badgeText: isRevoked ? "Access Revoked" : "Request Rejected",
       badgeColor: isRevoked ? "#475569" : "#B91C1C",
       badgeBg: isRevoked ? "#F1F5F9" : "#FEF2F2",
       badgeBorder: isRevoked ? "#CBD5E1" : "#FECACA",
-      title: input.mineralsSummary,
-      subtitle: `Hello ${input.customerName}, ${
+      title: isRevoked ? "Mineral Access Revoked" : "Mineral Access Request Update",
+      subtitle: `Dear ${input.customerName}, ${
         isRevoked
-          ? `your previously granted access passkey for ${input.mineralsSummary} coordinates has been revoked by an administrator.`
-          : `your request for protected ${input.mineralsSummary} geographical coordinates was not approved.`
+          ? "your previously granted access passkey for protected mineral coordinates has been revoked by an administrator."
+          : "your mineral coordinate access request was not approved."
       }`,
       bodyHtml: `
+        ${renderMineralsListHtml(minerals, isRevoked ? "Revoked Minerals" : "Requested Minerals")}
         ${detailsTable([
-          { label: "Request ID", value: input.requestId },
-          { label: "Mineral(s)", value: input.mineralsSummary },
-          { label: "Location(s)", value: input.locationsSummary },
+          { label: "Request Reference ID", value: input.requestId },
           { label: "Status", value: input.action },
           { label: "Administrator Note", value: input.reason || "No additional note provided." },
           { label: "Updated At", value: input.reviewedAt },
         ])}
       `,
-      ctaLabel: "Open Platform",
+      ctaLabel: "Open AL-AMRI GEO PLATFORM",
       ctaUrl: PLATFORM_URL,
     }),
   };

@@ -541,7 +541,7 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
               ),
               const SizedBox(height: 4),
               const Text(
-                'No login or password required — paste or type the unique passkey emailed to you.',
+                'No login or password required — enter the unique passkey emailed to you once to unlock all minerals approved under your request.',
                 style: TextStyle(
                   fontSize: 12,
                   color: Color(0xFF6E5A49),
@@ -714,6 +714,17 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                         color: Color(0xFF475569),
                       ),
                     ),
+                    if (_submittedResult!.requestedMinerals.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Requested Minerals (${_submittedResult!.requestedMinerals.length}): ${_submittedResult!.requestedMinerals.map(MineralAccessService.formatMineralKeyFallback).join(', ')}',
+                        style: const TextStyle(
+                          fontFamily: 'NotoKufi',
+                          fontSize: 11.5,
+                          color: AppColors.darkBrown,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

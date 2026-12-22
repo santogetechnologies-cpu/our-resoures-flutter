@@ -238,6 +238,37 @@ void main() {
       expect(reqPasskey.userId, '');
       expect(reqPasskey.needsPasskeyActivation, isTrue);
       expect(reqPasskey.passkeyHint, '••••-A7K9');
+      expect(reqPasskey.effectiveMinerals, ['Gold']);
+
+      final combinedReq = LocationAccessRequestRecord.fromJson({
+        'id': 'req-combined-1',
+        'user_id': null,
+        'user_name': 'Aswin',
+        'user_email': 'aswin@example.com',
+        'mobile_number': '+966501112233',
+        'mineral_key': 'Gold',
+        'requested_minerals': ['Gold', 'Limestone', 'Zinc', 'Copper'],
+        'location_key': 'Gold_0001',
+        'location_name': 'Mahd Ad Dhahab',
+        'region': 'Al Madinah',
+        'request_notes': 'Mineral exploration and research',
+        'status': 'Approved',
+        'requires_passkey': true,
+        'passkey_id': 'pk-combined-1',
+        'requested_at': '2026-12-22T08:00:00Z',
+        '_passkey': {
+          'passkey_hint': '••••-Z9Q2',
+          'status': 'Active',
+          'expires_at': '2027-01-22T08:00:00Z',
+        },
+      });
+      expect(combinedReq.effectiveMinerals, [
+        'Gold',
+        'Limestone',
+        'Zinc',
+        'Copper',
+      ]);
+      expect(combinedReq.passkeyHint, '••••-Z9Q2');
 
       final emailLog = EmailNotificationLogRecord.fromJson({
         'id': 'em-1',
@@ -307,6 +338,18 @@ void main() {
         expect(find.text('Full Name *'), findsOneWidget);
         expect(find.text('Phone Number *'), findsOneWidget);
         expect(find.text('Email Address *'), findsOneWidget);
+        expect(find.text('Minerals Included (1/11)'), findsOneWidget);
+
+        // Select 3 more minerals (Limestone, Zinc, Copper) alongside Gold -> 4/11
+        for (final label in ['(Limestone)', '(Zinc)', '(Copper)']) {
+          final target = find.textContaining(label);
+          await tester.ensureVisible(target);
+          await tester.pumpAndSettle();
+          await tester.tap(target);
+          await tester.pumpAndSettle();
+        }
+
+        expect(find.text('Minerals Included (4/11)'), findsOneWidget);
       },
     );
 

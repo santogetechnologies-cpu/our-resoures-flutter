@@ -1895,9 +1895,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // ---------------------------------------------------------------------------
 
   Future<void> _approveLocationRequest(LocationAccessRequestRecord req) async {
+    final mineralsList = req.effectiveMinerals;
+    final mineralsSummary = mineralsList.map(_mineralDisplay).join(', ');
     final noteCtrl = TextEditingController(
       text:
-          '${_mineralDisplay(req.mineralKey)} access approved. Use the emailed passkey to unlock protected coordinates.',
+          '$mineralsSummary access approved. Enter the emailed passkey once to unlock all approved minerals.',
     );
     int selectedDays = 30;
     bool useCustomExpiry = false;
@@ -1921,9 +1923,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       _kvLine('Phone Number', req.mobileNumber),
                     if (req.userEmail.isNotEmpty)
                       _kvLine('Customer Email', req.userEmail),
-                    _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
-                    _kvLine('Location', req.locationName),
-                    if (req.region.isNotEmpty) _kvLine('Region', req.region),
+                    const Padding(
+                      padding: EdgeInsets.only(top: 6, bottom: 4),
+                      child: Text(
+                        'Requested Minerals:',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                          color: _AdminColors.ink,
+                        ),
+                      ),
+                    ),
+                    _buildMineralChips(mineralsList, maxCompact: 11),
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -1932,15 +1943,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: _AdminColors.border),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(Icons.vpn_key_outlined,
+                          const Icon(Icons.vpn_key_outlined,
                               size: 18, color: _AdminColors.bronze),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'A secure cryptographic passkey will be generated on the backend, hashed in Supabase, and emailed directly to the customer.',
-                              style: TextStyle(
+                              'Approving generates ONE unique passkey covering all ${mineralsList.length} selected mineral(s) and sends ONE branded approval email to ${req.userEmail}.',
+                              style: const TextStyle(
                                 fontSize: 12,
                                 color: _AdminColors.inkMuted,
                               ),
@@ -2069,11 +2080,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _showToast(res.message);
       } else if (res.emailSent) {
         _showToast(
-          'Approved ${res.approvedCount} request(s) for ${req.userName}. Passkey (${res.passkeyHint ?? ''}) emailed to ${req.userEmail}.',
+          'Approved ${mineralsList.length} mineral(s) for ${req.userName}. One passkey (${res.passkeyHint ?? ''}) emailed to ${req.userEmail}.',
         );
       } else {
         _showToast(
-          'Approved ${res.approvedCount} request(s) (${res.passkeyHint ?? ''}), but email delivery failed: ${res.emailError ?? 'Unknown error'}',
+          'Approved (${res.passkeyHint ?? ''}), but email delivery failed: ${res.emailError ?? 'Unknown error'}',
           isError: true,
         );
       }
@@ -2088,13 +2099,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     LocationAccessRequestRecord req, {
     required bool isRevoke,
   }) async {
+    final mineralsSummary = req.effectiveMinerals.map(_mineralDisplay).join(', ');
     final reasonCtrl = TextEditingController(
       text: isRevoke
           ? 'Exact location access revoked by Administrator.'
           : 'Request declined by Administrator.',
     );
     final title =
-        isRevoke ? 'Revoke Exact Location Access' : 'Reject Location Request';
+        isRevoke ? 'Revoke Mineral Access' : 'Reject Mineral Request';
     final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
         title: Text(title),
@@ -2106,8 +2118,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             children: [
               Text(
                 isRevoke
-                    ? 'Revoking access immediately prevents ${req.userName} from retrieving or viewing the exact Latitude & Longitude of ${req.locationName}.'
-                    : 'Reject this exact coordinate request from ${req.userName} for ${req.locationName}?',
+                    ? 'Revoking access immediately invalidates the passkey and blocks ${req.userName} from viewing exact Latitude & Longitude for: $mineralsSummary.'
+                    : 'Reject this combined coordinate request from ${req.userName} ($mineralsSummary)?',
                 style: const TextStyle(fontSize: 13.5, height: 1.4),
               ),
               const SizedBox(height: 12),
@@ -2174,7 +2186,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Future<void> _deleteLocationRequestDialog(
       LocationAccessRequestRecord req) async {
-    final mineralLabel = _mineralDisplay(req.mineralKey);
+    final mineralLabel = req.effectiveMinerals.map(_mineralDisplay).join(', ');
     final isApproved = req.status == 'Approved';
     final confirmed = await _showLtrDialog<bool>(
       builder: (ctx) => AlertDialog(
@@ -2259,13 +2271,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   _kvLine('Customer Email', req.userEmail),
                 if (req.mobileNumber.isNotEmpty)
                   _kvLine('Phone Number', req.mobileNumber),
-                _kvLine('Mineral', _mineralDisplay(req.mineralKey)),
-                _kvLine('Requested Location', req.locationName),
+                _kvLine(
+                  'Requested Minerals',
+                  '${req.effectiveMinerals.length} mineral(s)',
+                ),
+                const SizedBox(height: 6),
+                _buildMineralChips(req.effectiveMinerals, maxCompact: 11),
+                const SizedBox(height: 8),
+                _kvLine('Primary Location', req.locationName),
                 _kvLine(
                   'Region / District',
                   req.region.isEmpty ? 'Unspecified' : req.region,
                 ),
-                _kvLine('Location Key', req.locationKey),
                 _kvLine('Requested At', _formatDateTime(req.requestedAt)),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -2442,17 +2459,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       if (_locReqStatusFilter != 'All' && r.status != _locReqStatusFilter) {
         return false;
       }
+      final mins = r.effectiveMinerals;
       if (_locReqMineralFilter != 'All' &&
-          r.mineralKey != _locReqMineralFilter) {
+          !mins.contains(_locReqMineralFilter)) {
         return false;
       }
       if (q.isNotEmpty) {
+        final mineralMatch = mins.any(
+          (k) =>
+              k.toLowerCase().contains(q) ||
+              _mineralDisplay(k).toLowerCase().contains(q),
+        );
         final matches = r.id.toLowerCase().contains(q) ||
             r.userName.toLowerCase().contains(q) ||
             r.userId.toLowerCase().contains(q) ||
             r.userEmail.toLowerCase().contains(q) ||
-            r.mineralKey.toLowerCase().contains(q) ||
-            _mineralDisplay(r.mineralKey).toLowerCase().contains(q) ||
+            r.mobileNumber.toLowerCase().contains(q) ||
+            mineralMatch ||
+            (r.requestNotes ?? '').toLowerCase().contains(q) ||
             r.locationName.toLowerCase().contains(q) ||
             r.region.toLowerCase().contains(q);
         if (!matches) return false;
@@ -2816,7 +2840,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         dataRowMaxHeight: 118,
         columns: const [
           DataColumn(label: Text('CUSTOMER', style: _thStyle)),
-          DataColumn(label: Text('MINERAL & LOCATION', style: _thStyle)),
+          DataColumn(label: Text('REQUESTED MINERALS', style: _thStyle)),
           DataColumn(label: Text('PURPOSE / NOTE', style: _thStyle)),
           DataColumn(label: Text('REQUESTED', style: _thStyle)),
           DataColumn(label: Text('STATUS & PASSKEY', style: _thStyle)),
@@ -2879,24 +2903,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               ),
               DataCell(
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 215),
+                  constraints: const BoxConstraints(maxWidth: 255),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildMineralChips([req.mineralKey], maxCompact: 1),
-                      if (req.locationName.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          req.locationName,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'NotoKufi',
-                            fontSize: 11.5,
-                            color: _AdminColors.inkMuted,
-                          ),
+                      _buildMineralChips(req.effectiveMinerals, maxCompact: 2),
+                      const SizedBox(height: 4),
+                      Text(
+                        req.effectiveMinerals.length == 1
+                            ? req.locationName
+                            : '${req.effectiveMinerals.length} minerals selected',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'NotoKufi',
+                          fontSize: 11,
+                          color: _AdminColors.inkMuted,
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -2971,13 +2995,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _buildStatusPill(req.status),
-                    if (req.requiresPasskey &&
+                    if (req.status == 'Approved' &&
+                        req.requiresPasskey &&
                         (req.passkeyHint ?? '').isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
                         req.passkeyVerifiedAt != null
-                            ? '${req.passkeyHint} • Verified'
-                            : '${req.passkeyHint} • Sent',
+                            ? 'One Passkey: ${req.passkeyHint} • Verified'
+                            : 'One Passkey Issued: ${req.passkeyHint} • Sent',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w600,
@@ -3104,16 +3129,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ],
               ),
               const SizedBox(height: 8),
-              _buildMineralChips([req.mineralKey], maxCompact: 1),
+              _buildMineralChips(req.effectiveMinerals, maxCompact: 4),
               const SizedBox(height: 6),
               Text(
-                'Location: ${req.locationName}${req.region.isNotEmpty ? ' (${req.region})' : ''}',
+                req.effectiveMinerals.length == 1
+                    ? 'Location: ${req.locationName}${req.region.isNotEmpty ? ' (${req.region})' : ''}'
+                    : '${req.effectiveMinerals.length} minerals included in this request',
                 style: const TextStyle(
                   fontFamily: 'NotoKufi',
                   fontSize: 12.5,
                   color: _AdminColors.ink,
                 ),
               ),
+              if (req.status == 'Approved' &&
+                  req.requiresPasskey &&
+                  (req.passkeyHint ?? '').isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  req.passkeyVerifiedAt != null
+                      ? 'One Passkey Issued (${req.passkeyHint}) • Verified'
+                      : 'One Passkey Issued (${req.passkeyHint}) • Sent',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: req.passkeyVerifiedAt != null
+                        ? const Color(0xFF15803D)
+                        : _AdminColors.bronzeDeep,
+                  ),
+                ),
+              ],
               const SizedBox(height: 4),
               Text(
                 'Requested: ${_formatDateTime(req.requestedAt)}',
@@ -3894,8 +3938,14 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 ),
                               ),
                               _buildStatusPill(statusLabel),
-                              _buildMineralChips([log.mineralKey],
-                                  maxCompact: 1),
+                              _buildMineralChips(
+                                log.mineralKey
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .where((s) => s.isNotEmpty)
+                                    .toList(),
+                                maxCompact: 3,
+                              ),
                             ],
                           ),
                           const SizedBox(height: 6),
@@ -4013,7 +4063,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 runSpacing: spacing,
                 children: mineralKeys.map((mineralKey) {
                   final locReqs = snapshot.locationRequests
-                      .where((r) => r.mineralKey == mineralKey)
+                      .where((r) => r.effectiveMinerals.contains(mineralKey))
                       .toList();
                   final reqCount = locReqs.length;
                   final approvedCount =
