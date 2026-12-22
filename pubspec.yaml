@@ -45,6 +45,7 @@ flutter:
     - assets/maps/materials/
     - assets/maps/earthquake/
     - assets/maps/reserves/
+    - assets/books/general_books/about_platform.pdf
     - SGS/
 
   fonts:

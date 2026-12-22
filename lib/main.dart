@@ -26,13 +26,14 @@ void main() async {
     ),
   );
 
-  // Set Mapbox Access Token on mobile platforms
+  // Set Mapbox Access Token on mobile platforms via build-time config or Info.plist
   if (!kIsWeb) {
-    try {
-      MapboxOptions.setAccessToken(
-        'sk.eyJ1IjoibXNoYXJpLWFsam9oYW5pIiwiYSI6ImNscDRodndqczB4NzEya21pdXNjNDJ6MjUifQ.cm9WGcmnAXTlF0a-BdfgTA',
-      );
-    } catch (_) {}
+    const mapboxAccessToken = String.fromEnvironment('MAPBOX_ACCESS_TOKEN');
+    if (mapboxAccessToken.isNotEmpty) {
+      try {
+        MapboxOptions.setAccessToken(mapboxAccessToken);
+      } catch (_) {}
+    }
   }
 
   // Use portrait mobile view on handheld Android/iOS devices

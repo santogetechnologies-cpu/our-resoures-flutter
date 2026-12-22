@@ -1,0 +1,98 @@
+# Initial unsigned iOS compilation workflow for asaswin/PDDT (branch: main).
+# NOTE: This workflow performs an unsigned debug build (`--debug --no-codesign`)
+# to verify macOS/Xcode compilation, CocoaPods, analyze, and tests.
+# It produces a `.app` build artifact — NOT a signed installable `.ipa`.
+#
+# Required encrypted Environment variables in Codemagic UI:
+#   - MAPBOX_DOWNLOADS_TOKEN : Secret token (sk.*, DOWNLOADS:READ scope) used ONLY for CocoaPods SDK download
+#   - MAPBOX_ACCESS_TOKEN    : Public runtime token (pk.*) used for Info.plist MBXAccessToken and --dart-define
+
+workflows:
+  ios-unsigned-check:
+    name: iOS Unsigned Check (main)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+          source: true
+
+    environment:
+      vars:
+        BUNDLE_ID: "com.alamrigeo.app"
+        GITHUB_REPO: "asaswin/PDDT"
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+
+    scripts:
+      - name: Get Flutter dependencies
+        script: |
+          flutter --version
+          flutter pub get
+
+      - name: Validate and configure Mapbox environment variables
+        script: |
+          set -e
+          if [ -z "${MAPBOX_DOWNLOADS_TOKEN:-}" ]; then
+            echo "ERROR: MAPBOX_DOWNLOADS_TOKEN is missing. Add a Mapbox secret token with DOWNLOADS:READ scope in Codemagic Environment variables for CocoaPods SDK download."
+            exit 1
+          fi
+
+          # Used strictly for CocoaPods Mapbox SDK downloads (~/.netrc), never injected into app runtime/Dart
+          cat > "$HOME/.netrc" <<EOF
+          machine api.mapbox.com
+          login mapbox
+          password ${MAPBOX_DOWNLOADS_TOKEN}
+          EOF
+          chmod 600 "$HOME/.netrc"
+          echo "Configured ~/.netrc using MAPBOX_DOWNLOADS_TOKEN for CocoaPods SDK download."
+
+          case "${MAPBOX_ACCESS_TOKEN:-}" in
+            "")
+              echo "ERROR: MAPBOX_ACCESS_TOKEN is missing. Add a public Mapbox token (pk.*) in Codemagic Environment variables."
+              exit 1
+              ;;
+            sk.*)
+              echo "ERROR: MAPBOX_ACCESS_TOKEN must be a public runtime token (pk.*). Do NOT use a secret sk.* token as MAPBOX_ACCESS_TOKEN."
+              exit 1
+              ;;
+            pk.*)
+              printf 'MAPBOX_ACCESS_TOKEN = %s\n' "$MAPBOX_ACCESS_TOKEN" > ios/Flutter/Secrets.xcconfig
+              echo "Configured public pk.* MAPBOX_ACCESS_TOKEN in gitignored ios/Flutter/Secrets.xcconfig."
+              ;;
+            *)
+              echo "ERROR: MAPBOX_ACCESS_TOKEN must start with pk.*. Provide a valid Mapbox public token (pk.*)."
+              exit 1
+              ;;
+          esac
+
+      - name: Install CocoaPods dependencies
+        script: |
+          set -e
+          cd ios
+          pod install --repo-update
+          cd ..
+
+      - name: Run Flutter static analysis
+        script: |
+          flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        script: |
+          flutter test
+
+      - name: Build unsigned iOS debug app
+        script: |
+          set -e
+          flutter build ios --debug --no-codesign --dart-define=MAPBOX_ACCESS_TOKEN="$MAPBOX_ACCESS_TOKEN"
+
+    artifacts:
+      - build/ios/iphoneos/*.app
+      - ios/Podfile.lock
+      - /tmp/xcodebuild_logs/*.log
+      - flutter_drive.log
