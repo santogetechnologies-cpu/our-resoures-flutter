@@ -672,12 +672,30 @@ class MineralAccessService {
     List<EmailNotificationLogRecord> emailLogs = const [];
     bool locationSchemaMissing = false;
     try {
-      final locReqRows = await _client
-          .from('mineral_location_access_requests')
-          .select(
-            'id, user_id, user_name, user_email, mobile_number, mineral_key, requested_minerals, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at, consolidated_into_id',
-          )
-          .order('requested_at', ascending: false);
+      List<dynamic> locReqRows;
+      try {
+        locReqRows = await _client
+            .from('mineral_location_access_requests')
+            .select(
+              'id, user_id, user_name, user_email, mobile_number, mineral_key, requested_minerals, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at, consolidated_into_id',
+            )
+            .order('requested_at', ascending: false);
+      } on PostgrestException catch (colErr) {
+        final colMsg = colErr.message.toLowerCase();
+        if (colErr.code == '42703' ||
+            colErr.code == 'PGRST204' ||
+            colMsg.contains('requested_minerals') ||
+            colMsg.contains('consolidated_into_id')) {
+          locReqRows = await _client
+              .from('mineral_location_access_requests')
+              .select(
+                'id, user_id, user_name, user_email, mobile_number, mineral_key, location_key, location_name, region, request_notes, status, admin_response, requested_at, reviewed_at, reviewed_by, requires_passkey, passkey_id, passkey_verified_at',
+              )
+              .order('requested_at', ascending: false);
+        } else {
+          rethrow;
+        }
+      }
 
       // Admin-only safe summary lookup for passkey hints/status/expiry (never passkey_hash)
       final passkeySummaryMap = <String, Map<String, dynamic>>{};
