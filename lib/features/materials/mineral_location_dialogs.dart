@@ -155,7 +155,7 @@ class _PasskeyCopyButtonState extends State<PasskeyCopyButton> {
               SizedBox(width: 5),
               Flexible(
                 child: Text(
-                  'Passkey copied successfully!',
+                  'Copied successfully!',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,

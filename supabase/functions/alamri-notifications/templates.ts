@@ -239,19 +239,14 @@ export function buildMineralApprovedPasskeyEmail(input: {
               <div style="font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700; color:#7F4D2C; margin-bottom:12px;">
                 YOUR UNIQUE MINERAL ACCESS PASSKEY
               </div>
-              <div style="display:inline-block; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:12px; padding:14px 24px; margin:4px auto 12px auto;">
-                <span style="font-family: 'Courier New', Courier, monospace; font-size:26px; font-weight:700; letter-spacing:3px; color:#1F1916; user-select:all; -webkit-user-select:all; cursor:text;">${esc(input.passkey)}</span>
+              <div style="display:inline-block; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:12px; padding:14px 24px; margin:4px auto 14px auto;">
+                <span style="font-family: 'Courier New', Courier, monospace; font-size:26px; font-weight:700; letter-spacing:3px; color:#1F1916; white-space:nowrap; user-select:all; -webkit-user-select:all; -moz-user-select:all; -ms-user-select:all; -webkit-touch-callout:default; cursor:text;">${esc(input.passkey)}</span>
               </div>
-              <div style="margin:8px 0 12px 0;">
-                <span style="display:inline-block; background-color:#FFFDF9; border:1px solid #DEC8A8; border-radius:8px; padding:6px 14px; font-size:12px; font-weight:700; color:#5D361D;">
-                  &#128203; Copy Passkey: Double-click or tap &amp; hold the code above to select &amp; copy
-                </span>
-              </div>
-              <div style="margin:8px 0 12px 0;">
+              <div style="margin:4px 0 14px 0;">
                 <a href="${PLATFORM_URL}"
                    target="_blank"
-                   style="display:inline-block; background-color:#5D361D; color:#FFFFFF; text-decoration:none; font-size:12.5px; font-weight:700; padding:9px 18px; border-radius:8px; border:1px solid #4A2916;">
-                  Open Mineral Access Portal &rarr;
+                   style="display:inline-block; background-color:#FFFFFF; color:#5D361D; text-decoration:none; font-size:13px; font-weight:700; padding:10px 20px; border-radius:10px; border:1.5px solid #C59965;">
+                  &#128203; Copy Passkey in Portal &rarr;
                 </a>
               </div>
               <div style="font-size:12px; color:#63584F;">

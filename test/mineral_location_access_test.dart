@@ -489,7 +489,7 @@ void main() {
 
         expect(clipboardText, emailPasskey);
         expect(find.text('Copied!'), findsOneWidget);
-        expect(find.text('Passkey copied successfully!'), findsOneWidget);
+        expect(find.text('Copied successfully!'), findsOneWidget);
 
         // Allow 3-second temporary button state timer to settle cleanly
         await tester.pump(const Duration(seconds: 3));
