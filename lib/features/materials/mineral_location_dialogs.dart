@@ -4,196 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart' as intl;
 import '../../core/services/mineral_access_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/clipboard_helper.dart';
 import '../../core/widgets/map_view_platform.dart';
-
-/// Shared button + inline confirmation banner to copy an existing passkey
-/// via `navigator.clipboard.writeText()` (Web) with execCommand/Clipboard
-/// fallback, guarding against empty or invalid passkeys.
-class PasskeyCopyButton extends StatefulWidget {
-  final TextEditingController? controller;
-  final String? passkey;
-  final bool compact;
-
-  const PasskeyCopyButton({
-    super.key,
-    this.controller,
-    this.passkey,
-    this.compact = false,
-  });
-
-  @override
-  State<PasskeyCopyButton> createState() => _PasskeyCopyButtonState();
-}
-
-class _PasskeyCopyButtonState extends State<PasskeyCopyButton> {
-  bool _copied = false;
-  String? _errorMsg;
-  Timer? _resetTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller?.addListener(_onInputChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant PasskeyCopyButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller != widget.controller) {
-      oldWidget.controller?.removeListener(_onInputChanged);
-      widget.controller?.addListener(_onInputChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    _resetTimer?.cancel();
-    widget.controller?.removeListener(_onInputChanged);
-    super.dispose();
-  }
-
-  void _onInputChanged() {
-    if (_errorMsg != null || _copied) {
-      _resetTimer?.cancel();
-      if (mounted) {
-        setState(() {
-          _errorMsg = null;
-          _copied = false;
-        });
-      }
-    }
-  }
-
-  String _currentCandidate() {
-    return (widget.controller?.text ?? widget.passkey ?? '').trim();
-  }
-
-  Future<void> _handleCopy() async {
-    final candidate = _currentCandidate();
-    if (!MineralAccessService.isValidPasskeyFormat(candidate)) {
-      _resetTimer?.cancel();
-      setState(() {
-        _copied = false;
-        _errorMsg = candidate.isEmpty
-            ? 'Please enter a passkey before copying.'
-            : 'Invalid passkey format. Expected format: ALM-XXXX-XXXX-XXXX.';
-      });
-      return;
-    }
-
-    final ok = await copyTextToClipboardWithFallback(candidate);
-    if (!mounted) return;
-    _resetTimer?.cancel();
-
-    if (!ok) {
-      setState(() {
-        _copied = false;
-        _errorMsg = 'Unable to access clipboard. Please select and copy manually.';
-      });
-      return;
-    }
-
-    setState(() {
-      _copied = true;
-      _errorMsg = null;
-    });
-    _resetTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) {
-        setState(() => _copied = false);
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = _copied ? const Color(0xFF15803D) : AppColors.solidBrown;
-    final bg = _copied ? const Color(0xFFECFDF5) : const Color(0xFFFAF6EE);
-    final border =
-        _copied ? const Color(0xFF86EFAC) : const Color(0xFFC59965);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: fg,
-            backgroundColor: bg,
-            side: BorderSide(color: border, width: 1.2),
-            padding: EdgeInsets.symmetric(
-              horizontal: widget.compact ? 12 : 14,
-              vertical: widget.compact ? 9 : 10,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(10),
-            ),
-          ),
-          onPressed: _handleCopy,
-          icon: Icon(
-            _copied ? Icons.check_rounded : Icons.copy_rounded,
-            size: 16,
-          ),
-          label: Text(
-            _copied ? 'Copied!' : 'Copy Passkey',
-            style: const TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-        if (_copied) ...[
-          const SizedBox(height: 6),
-          const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.check_circle_rounded,
-                size: 14,
-                color: Color(0xFF15803D),
-              ),
-              SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  'Copied successfully!',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF15803D),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-        if (_errorMsg != null) ...[
-          const SizedBox(height: 6),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                size: 14,
-                color: Color(0xFFB91C1C),
-              ),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  _errorMsg!,
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFB91C1C),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ],
-    );
-  }
-}
 
 /// Shared status pill matching exact workflow status colors:
 /// Pending -> Orange, Approved -> Green, Rejected -> Red, Revoked -> Grey
@@ -754,62 +565,6 @@ class _MineralAccessGateDialogState extends State<MineralAccessGateDialog> {
                   ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: PasskeyCopyButton(
-                  controller: _passkeyCtrl,
-                  compact: true,
-                ),
-              ),
-              if (MineralAccessService.isValidPasskeyFormat(
-                  _service.activeVerifiedPasskey ?? '')) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFAF6EE),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: const Color(0xFFD4A86A)),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'ACTIVE VERIFIED PASSKEY',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          letterSpacing: 0.8,
-                          fontWeight: FontWeight.bold,
-                          color: Color(0xFF7F4D2C),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SelectableText(
-                            _service.activeVerifiedPasskey!,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 14,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 1.2,
-                              color: AppColors.darkBrown,
-                            ),
-                          ),
-                          PasskeyCopyButton(
-                            passkey: _service.activeVerifiedPasskey!,
-                            compact: true,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
               if (_passkeySuccessInfo != null) ...[
                 const SizedBox(height: 10),
                 Container(
@@ -1732,9 +1487,6 @@ class _MineralLocationPopupDialogState
               children: [
                 _infoRow('Latitude (خط العرض)', latStr),
                 _infoRow('Longitude (خط الطول)', lonStr),
-                if (MineralAccessService.isValidPasskeyFormat(
-                    _service.activeVerifiedPasskey ?? ''))
-                  _infoRow('Active Passkey', _service.activeVerifiedPasskey!),
                 if (res.passkeyExpiresAt != null)
                   _infoRow('Valid Until', _formatDate(res.passkeyExpiresAt)),
               ],
@@ -1761,12 +1513,6 @@ class _MineralLocationPopupDialogState
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('Copy Coordinates'),
               ),
-              if (MineralAccessService.isValidPasskeyFormat(
-                  _service.activeVerifiedPasskey ?? ''))
-                PasskeyCopyButton(
-                  passkey: _service.activeVerifiedPasskey!,
-                  compact: true,
-                ),
               if (widget.onCenterExactLocation != null)
                 OutlinedButton.icon(
                   style: OutlinedButton.styleFrom(
@@ -1887,14 +1633,6 @@ class _MineralLocationPopupDialogState
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
               ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PasskeyCopyButton(
-              controller: _passkeyCtrl,
-              compact: true,
             ),
           ),
           if (_passkeyError != null) ...[
