@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData, TextInput;
 import 'package:intl/intl.dart' as intl;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/constants/app_assets.dart';
 import '../../core/services/mineral_access_service.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -440,6 +441,37 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   // Admin Sign-In Screen (/admin gate)
   // ---------------------------------------------------------------------------
 
+  Widget _buildAdminBrandLogo({required double size}) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: _AdminColors.bronze.withValues(alpha: 0.28),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: Image.asset(
+          AppAssets.alamryLogo,
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => Icon(
+            Icons.terrain_rounded,
+            color: _AdminColors.bronze,
+            size: size * 0.52,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAdminSignInScreen() {
     const fieldTextStyle = TextStyle(
       fontFamily: 'sans-serif',
@@ -494,34 +526,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Center(
-                            child: Container(
-                              width: 56,
-                              height: 56,
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    Color(0xFFDFB87C),
-                                    Color(0xFF9C6937),
-                                  ],
-                                ),
-                                borderRadius: BorderRadius.circular(16),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: _AdminColors.bronze
-                                        .withValues(alpha: 0.24),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.diamond_outlined,
-                                color: Color(0xFF28170C),
-                                size: 28,
-                              ),
-                            ),
+                            child: _buildAdminBrandLogo(size: 72),
                           ),
                           const SizedBox(height: 16),
                           const Text(
@@ -787,34 +792,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
                   child: Row(
                     children: [
-                      Container(
-                        width: 46,
-                        height: 46,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFFF6D38C),
-                              Color(0xFFC5823A),
-                            ],
-                          ),
-                          borderRadius: BorderRadius.circular(13),
-                          boxShadow: [
-                            BoxShadow(
-                              color: const Color(0xFFE5AE62)
-                                  .withValues(alpha: 0.36),
-                              blurRadius: 18,
-                              offset: const Offset(0, 4),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.diamond_outlined,
-                          color: Color(0xFF22140C),
-                          size: 24,
-                        ),
-                      ),
+                      _buildAdminBrandLogo(size: 48),
                       const SizedBox(width: 14),
                       const Expanded(
                         child: Column(
