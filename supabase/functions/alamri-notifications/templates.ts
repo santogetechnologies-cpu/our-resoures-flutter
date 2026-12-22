@@ -239,15 +239,9 @@ export function buildMineralApprovedPasskeyEmail(input: {
               <div style="font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase; font-weight:700; color:#7F4D2C; margin-bottom:12px;">
                 YOUR UNIQUE MINERAL ACCESS PASSKEY
               </div>
-              <div style="display:inline-block; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:12px; padding:14px 24px; margin:4px auto 14px auto;">
-                <span style="font-family: 'Courier New', Courier, monospace; font-size:26px; font-weight:700; letter-spacing:3px; color:#1F1916; white-space:nowrap; user-select:all; -webkit-user-select:all; -moz-user-select:all; -ms-user-select:all; -webkit-touch-callout:default; cursor:text;">${esc(input.passkey)}</span>
-              </div>
-              <div style="margin:4px 0 14px 0;">
-                <a href="${PLATFORM_URL}"
-                   target="_blank"
-                   style="display:inline-block; background-color:#FFFFFF; color:#5D361D; text-decoration:none; font-size:13px; font-weight:700; padding:10px 20px; border-radius:10px; border:1.5px solid #C59965;">
-                  &#128203; Copy Passkey in Portal &rarr;
-                </a>
+              <div style="margin:4px auto 14px auto; text-align:center;">
+                <span style="display:inline-block; vertical-align:middle; background-color:#FFFFFF; border:1.5px solid #D4A86A; border-radius:10px; padding:11px 18px; margin:4px 4px; font-family: 'Courier New', Courier, monospace; font-size:22px; font-weight:700; letter-spacing:2.5px; color:#1F1916; white-space:nowrap; user-select:all; -webkit-user-select:all; -moz-user-select:all; -ms-user-select:all; -webkit-touch-callout:default; cursor:text;">${esc(input.passkey)}</span>
+                <span style="display:inline-block; vertical-align:middle; background-color:#FFFDF9; border:1.5px solid #C59965; border-radius:10px; padding:11px 14px; margin:4px 4px; font-size:13px; font-weight:700; color:#5D361D; white-space:nowrap;">Copy &#128203;</span>
               </div>
               <div style="font-size:12px; color:#63584F;">
                 Valid until: <strong>${esc(input.expiresAt)}</strong> &bull; Bound to first activated device
